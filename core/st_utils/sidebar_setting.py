@@ -125,6 +125,9 @@ def page_setting():
     )
 
     with st.expander(t("LLM Configuration"), expanded=True):
+        from core.st_utils.llm_presets import select_llm_preset
+
+        select_llm_preset()
         config_input(t("API_KEY"), "api.key", placeholder=t("Enter your API key"))
         config_input(
             t("BASE_URL"),
