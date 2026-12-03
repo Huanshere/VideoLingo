@@ -232,5 +232,8 @@
     "Fixed voice": "固定の声",
     "Another voice of fish.audio": "fish.audio の別の声",
     "Voice ID or the address of its page": "声の ID、またはそのページのアドレス",
-    "Open a voice on fish.audio and copy the address of its page": "fish.audio で声を開き、そのページのアドレスをコピーしてください"
+    "Open a voice on fish.audio and copy the address of its page": "fish.audio で声を開き、そのページのアドレスをコピーしてください",
+    "LLM Provider": "LLM プロバイダー",
+    "Custom": "カスタム",
+    "Optional preset to fill Base URL and model": "Base URL とモデルを自動入力する任意プリセット"
 }

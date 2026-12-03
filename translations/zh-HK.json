@@ -232,5 +232,8 @@
     "Fixed voice": "固定音色",
     "Another voice of fish.audio": "fish.audio 上的其他音色",
     "Voice ID or the address of its page": "音色 ID 或音色頁面的網址",
-    "Open a voice on fish.audio and copy the address of its page": "在 fish.audio 打開喜歡的音色，複製它頁面的網址"
+    "Open a voice on fish.audio and copy the address of its page": "在 fish.audio 打開喜歡的音色，複製它頁面的網址",
+    "LLM Provider": "LLM 服務商",
+    "Custom": "自訂",
+    "Optional preset to fill Base URL and model": "可選預設，自動填入 API 位址與預設模型"
 }
