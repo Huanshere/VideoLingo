@@ -424,7 +424,10 @@ def page_setting():
                 config_input(t("Voice"), "sf_fish_tts.voice")
 
         elif select_tts == "openai_tts":
-            config_input(t("OpenAI Voice"), "openai_tts.voice")
+            if str(load_key_or("openai_tts.provider", "")).strip().lower() == "openrouter":
+                st.caption("OpenRouter: google/gemini-2.5-flash-tts · Kore")
+            else:
+                config_input(t("OpenAI Voice"), "openai_tts.voice")
 
         elif select_tts == "fish_audio":
             from core.st_utils.tts_settings import save_settings

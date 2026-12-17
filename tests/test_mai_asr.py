@@ -114,6 +114,9 @@ class MaiAsrTests(unittest.TestCase):
         self.assertEqual(post.call_args.args[0], mai_asr.OPENROUTER_URL)
         options = post.call_args.kwargs
         self.assertEqual(options["headers"]["Authorization"], "Bearer test-openrouter-key")
+        self.assertEqual(options["headers"]["HTTP-Referer"], "https://videolingo.io")
+        self.assertEqual(options["headers"]["X-OpenRouter-Title"], "VideoLingo")
+        self.assertEqual(options["headers"]["X-Title"], "VideoLingo")
         self.assertEqual(options["json"]["model"], "microsoft/mai-transcribe-2")
         self.assertEqual(base64.b64decode(options["json"]["input_audio"]["data"]), b"RIFF")
         self.assertEqual(options["json"]["timestamp_granularities"], ["word"])

@@ -2,6 +2,7 @@
 
 PROVIDERS = {
     "OpenLux": ("openai_tts",),
+    "OpenRouter": ("openai_tts",),
     "302.ai": ("f5tts",),
     "SiliconFlow": ("sf_fish_tts", "sf_cosyvoice2"),
     "Fish Audio": ("fish_audio",),
@@ -11,6 +12,7 @@ PROVIDERS = {
 }
 KEY_PATHS = {
     "OpenLux": ("openai_tts.api_key",),
+    "OpenRouter": ("openai_tts.openrouter_api_key",),
     "302.ai": ("f5tts.302_api",),
     "SiliconFlow": ("sf_fish_tts.api_key", "sf_cosyvoice2.api_key"),
     "Fish Audio": ("fish_audio.api_key",),
@@ -54,6 +56,9 @@ def save_settings(values):
         with open(config_utils.CONFIG_PATH, encoding="utf-8") as file:
             data = config_utils.yaml.load(file)
         for path, value in values.items():
+            if "." not in path:
+                data[path] = value
+                continue
             section, key = path.split(".")
             if not isinstance(data.get(section), dict):
                 data[section] = {}
@@ -74,6 +79,8 @@ def select_tts_method(labels):
 
     current = load_key("tts_method")
     provider = next((name for name, methods in PROVIDERS.items() if current in methods), None)
+    if current == "openai_tts":
+        provider = "OpenRouter" if str(load_key_or("openai_tts.provider", "")).strip().lower() == "openrouter" else "OpenLux"
     chosen = st.selectbox(t("TTS Provider"), list(PROVIDERS),
                           index=list(PROVIDERS).index(provider) if provider else None,
                           format_func=provider_label)
@@ -90,6 +97,12 @@ def select_tts_method(labels):
                                 format_func=lambda method: labels[method])
     if selected is None:
         return None
+    if chosen in ("OpenLux", "OpenRouter"):
+        active = "OpenRouter" if str(load_key_or("openai_tts.provider", "")).strip().lower() == "openrouter" else "OpenLux"
+        if chosen != active:
+            save_settings({"tts_method": "openai_tts",
+                           "openai_tts.provider": "openrouter" if chosen == "OpenRouter" else ""})
+            st.rerun()
     if selected != current:
         update_key("tts_method", selected)
         st.rerun()
@@ -98,8 +111,10 @@ def select_tts_method(labels):
         value, conflict = configured_keys(chosen, selected, load_optional)
         if conflict:
             st.warning(t("Existing methods use different keys. Editing this field replaces all keys for this provider."))
-        entered = st.text_input(t("Provider API Key"), value=value, type="password",
-                                help=t("Shared by all TTS methods under this provider."))
+        label = t("OpenRouter API key") if chosen == "OpenRouter" else t("Provider API Key")
+        help_text = None if chosen == "OpenRouter" else t("Shared by all TTS methods under this provider.")
+        entered = st.text_input(label, value=value, type="password", key=f"tts_key_{chosen}",
+                                help=help_text)
         if entered != value:
             save_provider_key(chosen, entered)
             st.rerun()
