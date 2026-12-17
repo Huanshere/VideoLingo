@@ -232,5 +232,8 @@
     "Fixed voice": "Fixed voice",
     "Another voice of fish.audio": "Another voice of fish.audio",
     "Voice ID or the address of its page": "Voice ID or the address of its page",
-    "Open a voice on fish.audio and copy the address of its page": "Open a voice on fish.audio and copy the address of its page"
+    "Open a voice on fish.audio and copy the address of its page": "Open a voice on fish.audio and copy the address of its page",
+    "LLM Provider": "LLM Provider",
+    "Custom": "Custom",
+    "Optional preset to fill Base URL and model": "Optional preset to fill Base URL and model"
 }

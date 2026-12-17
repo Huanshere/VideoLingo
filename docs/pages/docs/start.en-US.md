@@ -18,7 +18,7 @@ translation quality or JSON reliability. Enable JSON mode only if supported.
 | Better quality | `gpt-6-sol` | $0.074 | $0.37 |
 | Best quality | `claude-opus-5-5` | $0.71 | $3.53 |
 
-Other OpenAI-compatible providers also work, for example OpenRouter at `https://openrouter.ai/api/v1`, or a local compatible server. The application requires a non-empty key field even when that server does not authenticate requests; use a placeholder only for a server that explicitly ignores the key. Edge TTS requires network access and is not an offline synthesizer.
+Other OpenAI-compatible providers also work, for example [OpenDesign Go](https://go.open-design.ai/) at `https://amr-link.open-design.ai/v1` (recommended model `deepseek-v4.1-flash`; create an API key in the [OpenDesign Cloud Dashboard](https://open-design.ai/cloud/dashboard) and see the [Cloud API docs](https://open-design.ai/help/cloud-api/)), OpenRouter at `https://openrouter.ai/api/v1`, or a local compatible server. You can switch between presets or choose **Custom** in the sidebar **LLM Provider** selector without losing manual configuration. The application requires a non-empty key field even when that server does not authenticate requests; use a placeholder only for a server that explicitly ignores the key. Edge TTS requires network access and is not an offline synthesizer.
 
 ### 2. **TTS API**
 VideoLingo provides multiple TTS integration methods. Here's a comparison (skip if only using translation without dubbing)
