@@ -6,6 +6,7 @@ from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskPr
 from rich.console import Console
 from core.utils import *
 from core.utils.models import *
+from core.utils.srt import format_srt_time
 from core.utils.task_literals import parse_task_literal
 console = Console()
 
@@ -88,9 +89,9 @@ def merge_audio_segments(audios, new_sub_times, sample_rate):
 def write_srt(path, times, lines):
     with open(path, 'w', encoding='utf-8') as f:
         for i, ((start_time, end_time), line) in enumerate(zip(times, lines), 1):
-            start_str = f"{int(start_time//3600):02d}:{int((start_time%3600)//60):02d}:{int(start_time%60):02d},{int((start_time*1000)%1000):03d}"
-            end_str = f"{int(end_time//3600):02d}:{int((end_time%3600)//60):02d}:{int(end_time%60):02d},{int((end_time*1000)%1000):03d}"
-            
+            start_str = format_srt_time(start_time)
+            end_str = format_srt_time(end_time)
+
             f.write(f"{i}\n")
             f.write(f"{start_str} --> {end_str}\n")
             f.write(f"{line}\n\n")
