@@ -1658,6 +1658,44 @@ def test_subtitles_need_their_language(monkeypatch, tmp_path):
     assert not os.path.exists("output/log")
 
 
+def test_split_sub_main_keeps_remerged_lines_with_their_source_after_the_last_attempt(monkeypatch, tmp_path):
+    # The second line is only split on the last of the three attempts, and the first one never fits
+    attempts = {"another long source line that is split in two": 0}
+
+    def split(sentence):
+        if sentence in attempts:
+            attempts[sentence] += 1
+            if attempts[sentence] == 3:
+                return "another long source line\nthat is split in two"
+        return sentence
+
+    def align(prompt):
+        if prompt == LONG_TR:
+            return {"align": [{"target_part_1": "这是"}, {"target_part_2": "一行"}, {"target_part_3": "译文"}]}
+        return {"align": [{"target_part_1": "第二行需要切分的"}, {"target_part_2": "比较长的译文字幕"}]}
+
+    module = _split_sub(monkeypatch, split=split, align=align, max_length=30)
+    translation, split_sub, remerged = (str(tmp_path / name) for name in ("t.xlsx", "s.xlsx", "r.xlsx"))
+    pd.DataFrame({
+        "Source": [LONG_SRC, "another long source line that is split in two"],
+        "Translation": [LONG_TR, "第二行需要切分的比较长的译文字幕"],
+    }).to_excel(translation, index=False)
+    monkeypatch.setattr(module, "_4_2_TRANSLATION", translation)
+    monkeypatch.setattr(module, "_5_SPLIT_SUB", split_sub)
+    monkeypatch.setattr(module, "_5_REMERGED", remerged)
+
+    module.split_for_sub_main()
+
+    assert attempts["another long source line that is split in two"] == 3
+    result = pd.read_excel(split_sub)
+    assert result["Source"].tolist() == [LONG_SRC, "another long source line", "that is split in two"]
+    assert result["Translation"].tolist() == [LONG_TR, "第二行需要切分的", "比较长的译文字幕"]
+    # Each remerged translation stays next to the source line it translates
+    result = pd.read_excel(remerged)
+    assert result["Source"].tolist() == [LONG_SRC, "another long source line that is split in two"]
+    assert result["Translation"].tolist() == [LONG_TR, "第二行需要切分的比较长的译文字幕"]
+
+
 def test_recognition_is_kept_without_subtitles_of_the_user(monkeypatch, tmp_path):
     module = _input_subtitles(monkeypatch, tmp_path, video=True)
     module.import_subtitles()
