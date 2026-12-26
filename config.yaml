@@ -54,6 +54,11 @@ whisper:
   mai_provider: 'azure'
   # OpenRouter API key for optional MAI-Transcribe-2 via OpenRouter.
   mai_openrouter_api_key: ''
+  # FonadaLabs Kapture 3.1 API key (runtime "fonada"). Needs an explicit language:
+  # en, hi (also Hinglish), bn, gu, kn, ml, mr, or, pa, ta or te.
+  fonada_api_key: ''
+  # *FonadaLabs requests per minute allowed for your key (10 on the tested plan)
+  fonada_requests_per_minute: 10
 
 # Whether to burn subtitles into the video
 burn_subtitles: true
