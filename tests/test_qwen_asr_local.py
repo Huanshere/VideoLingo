@@ -1282,3 +1282,25 @@ def test_fourier_native_transformers_align_and_transcribe_end_to_end(monkeypatch
     assert result["segments"][0]["text"] == "Hello, Fourier."
     assert [w["word"] for w in result["segments"][0]["words"]] == ["Hello,", "Fourier."]
     assert cache.valid_result(result)
+
+
+@pytest.mark.parametrize("size, message", [(qwen.FOURIER_MODEL, "English-only.*'1.7b' or '0.6b'"),
+                                           ("1.7b", "every probe clip looped")])
+def test_unrecognized_language_error_fits_the_model(monkeypatch, size, message):
+    @contextmanager
+    def session(engine, repo_id):
+        yield None
+
+    def no_language(run, raw, windows):
+        raise ValueError("Qwen3-ASR could not determine the language: every probe clip looped")
+
+    monkeypatch.setattr(qwen, "model_size", lambda requested=None: size)
+    monkeypatch.setattr(qwen, "resolve_engine", lambda requested=None, model=None: "audiocpp")
+    monkeypatch.setattr(qwen, "load_key", lambda key: "auto")
+    monkeypatch.setattr(qwen, "load_audio_segment", lambda path, start, end: CLIPS[0])
+    monkeypatch.setattr(qwen, "trim_speech_windows", lambda raw, windows: windows)
+    monkeypatch.setattr(qwen, "asr_session", session)
+    monkeypatch.setattr(qwen, "plan_languages", no_language)
+
+    with pytest.raises(ValueError, match=message):
+        qwen.transcribe_audio("raw.wav", "raw.wav", 0, 1)

@@ -887,7 +887,14 @@ def transcribe_audio(raw_audio_file, vocal_audio_file, start, end):
     t0 = time.time()
     pieces = []
     with asr_session(engine, models[size]) as run:
-        plan = [(forced, None)] * len(windows) if forced else plan_languages(run, raw, windows)
+        try:
+            plan = [(forced, None)] * len(windows) if forced else plan_languages(run, raw, windows)
+        except ValueError as error:
+            if size != FOURIER_MODEL:
+                raise
+            # The general advice, to set the language, cannot help with an English-only model.
+            raise ValueError("Oruk Fourier 2B is English-only and found no usable English speech in this audio. "
+                             "For other languages, set whisper.qwen_model to '1.7b' or '0.6b'.") from error
         for (a, b), (language, probes) in zip(windows, plan):
             window = transcribe_window(run, raw, a, b, language, probes, start, forced=bool(forced))
             if forced:
