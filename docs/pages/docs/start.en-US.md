@@ -268,3 +268,9 @@ The local HTTP API replaces Excel batch mode and shares the Streamlit pipeline. 
 8. **spaCy model missing**: VideoLingo normally downloads the model when it is first needed. Check your internet connection, then retry the step.
 
 9. **Torch package versions disagree**: Close VideoLingo, then start it again to repair: double-click `OneKeyStart.bat` on Windows, or run `uv run start.py` for a source installation. Intel Macs use Torch/torchaudio 2.2.2 with torchvision 0.17.2; other platforms use 2.8.0 with 0.23.0. Keep the three packages matched. Demucs is not installed automatically on Intel Macs.
+
+### OpenRouter speech preset
+
+For optional OpenRouter TTS, choose **OpenRouter** in the TTS settings and enter an OpenRouter API key. This sends the text to OpenRouter and may incur charges. According to the [OpenRouter TTS documentation](https://openrouter.ai/docs/guides/overview/multimodal/tts), WAV is supported for Gemini TTS. The preset uses `google/gemini-2.5-flash-tts`, the `Kore` voice and WAV output at `https://openrouter.ai/api/v1/audio/speech`. Availability and pricing depend on OpenRouter; this integration has not been live-verified here.
+
+For manual configuration, set `tts_method: openai_tts`, `openai_tts.provider: openrouter`, and `openai_tts.openrouter_api_key`. The OpenRouter key is separate from `openai_tts.api_key`; `base_url`, `model`, and `voice` are legacy OpenLux/custom settings and do not override this preset. Only Kore is supported. To return to OpenLux, select it in the UI or set `provider: openlux`. An OpenRouter URL in the legacy `base_url` is rejected to prevent sending the legacy key to OpenRouter.

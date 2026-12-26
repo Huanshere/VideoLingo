@@ -1,30 +1,74 @@
+import io
+import wave
 from pathlib import Path
 import requests
 from core.utils import load_key, load_key_or, except_handler
+from core.utils.openrouter import OPENROUTER_BASE_URL, is_openrouter_url, openrouter_headers
 
 # Any service with the speech endpoint of OpenAI. The defaults are those of OpenLux.
 BASE_URL = "https://api.openlux.ai/v1"
 MODEL = "gpt-4o-mini-tts"
+OPENROUTER_MODEL = "google/gemini-2.5-flash-tts"
+OPENROUTER_VOICE = "Kore"
+
+
+def resolve_request_config():
+    provider = str(load_key_or("openai_tts.provider", "") or "").strip().lower()
+    if provider == "openrouter":
+        # Keep credentials and endpoint independent of the legacy/custom settings.
+        base_url = OPENROUTER_BASE_URL
+        model = OPENROUTER_MODEL
+        voice = str(load_key_or("openai_tts.openrouter_voice", OPENROUTER_VOICE) or "").strip()
+        if voice != OPENROUTER_VOICE:
+            raise ValueError("OpenRouter TTS supports only the Kore voice in this preset")
+        api_key = str(load_key_or("openai_tts.openrouter_api_key", "") or "").strip()
+        if not api_key:
+            raise ValueError("Set openai_tts.openrouter_api_key before using OpenRouter TTS")
+    elif provider in ("", "openlux"):
+        base_url = load_key_or("openai_tts.base_url", BASE_URL).rstrip("/")
+        if is_openrouter_url(base_url):
+            raise ValueError("Select the OpenRouter TTS provider instead of using an OpenRouter base_url")
+        model = load_key_or("openai_tts.model", MODEL)
+        voice = load_key("openai_tts.voice")
+        api_key = load_key("openai_tts.api_key")
+    else:
+        raise ValueError("openai_tts.provider must be 'openlux' or 'openrouter'")
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        **openrouter_headers(base_url),
+    }
+    return base_url, model, voice, headers
+
 
 # voices: alloy, ash, coral, echo, fable, nova, onyx, sage, shimmer, ...
 # refer to: https://platform.openai.com/docs/guides/text-to-speech
 @except_handler("Failed to generate audio using OpenAI TTS", retry=3, delay=1)
 def openai_tts(text, save_path):
-    base_url = load_key_or("openai_tts.base_url", BASE_URL).rstrip("/")
+    base_url, model, voice, headers = resolve_request_config()
     payload = {
-        "model": load_key_or("openai_tts.model", MODEL),
+        "model": model,
         "input": text,
-        "voice": load_key("openai_tts.voice"),
+        "voice": voice,
         "response_format": "wav"
     }
-    headers = {'Authorization': f"Bearer {load_key('openai_tts.api_key')}"}
 
     speech_file_path = Path(save_path)
     speech_file_path.parent.mkdir(parents=True, exist_ok=True)
 
-    response = requests.post(f"{base_url}/audio/speech", headers=headers, json=payload)
+    use_preset = base_url == OPENROUTER_BASE_URL
+    request_options = {"allow_redirects": False, "timeout": 75} if use_preset else {}
+    response = requests.post(f"{base_url}/audio/speech", headers=headers, json=payload, **request_options)
 
-    if response.status_code != 200:
+    if use_preset:
+        if response.status_code != 200:
+            raise ValueError(f"OpenRouter TTS request failed: HTTP {response.status_code}")
+        try:
+            with wave.open(io.BytesIO(response.content), "rb") as audio:
+                if not audio.readframes(1):
+                    raise ValueError("OpenRouter TTS returned empty WAV audio")
+        except (EOFError, wave.Error) as error:
+            raise ValueError("OpenRouter TTS returned invalid WAV audio") from error
+    elif response.status_code != 200:
         raise ValueError(f"OpenAI TTS request failed: HTTP {response.status_code} {response.text[:200]}")
     with open(speech_file_path, 'wb') as f:
         f.write(response.content)

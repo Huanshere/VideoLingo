@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 import json_repair
 from openai import OpenAI
 from core.utils.config_utils import load_key
+from core.utils.openrouter import openrouter_headers
 from rich import print as rprint
 from core.utils.decorator import except_handler
 
@@ -113,7 +114,11 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
 
     model = load_key("api.model")
     base_url = normalize_base_url(load_key("api.base_url"))
-    client = OpenAI(api_key=api_key, base_url=base_url)
+    client_kwargs = {"api_key": api_key, "base_url": base_url}
+    extra_headers = openrouter_headers(base_url)
+    if extra_headers:
+        client_kwargs["default_headers"] = extra_headers
+    client = OpenAI(**client_kwargs)
     response_format = {"type": "json_object"} if resp_type == "json" and load_key("api.llm_support_json") else None
 
     messages = [{"role": "user", "content": prompt}]

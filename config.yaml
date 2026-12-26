@@ -148,7 +148,11 @@ sf_fish_tts:
   mode: "preset"
 
 # OpenAI TTS: the speech endpoint of OpenLux, or of another service with the API of OpenAI
+# OpenRouter uses a separate key and fixed Gemini Flash/Kore preset; legacy settings remain independent.
 openai_tts:
+  provider: 'openlux'
+  openrouter_api_key: ''
+  openrouter_voice: 'Kore'
   api_key: 'YOUR_302_API_KEY'
   voice: 'alloy'
   # *Base URL and model of the speech endpoint
