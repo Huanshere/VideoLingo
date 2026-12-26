@@ -227,6 +227,7 @@
     "MAI provider": "Провайдер MAI",
     "OpenRouter API key": "Ключ API OpenRouter",
     "Audio is sent to OpenRouter for MAI-Transcribe-2 and may incur charges.": "Аудио отправляется в OpenRouter для MAI-Transcribe-2; возможна плата.",
+    "Audio is sent to OpenRouter for AssemblyAI and may incur charges.": "Аудио отправляется в OpenRouter для AssemblyAI, возможна плата.",
     "Fish Audio": "Fish Audio",
     "Voice of the video": "Голос из видео (клон)",
     "Fixed voice": "Постоянный голос",

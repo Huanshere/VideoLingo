@@ -37,8 +37,8 @@ def prepare_audio(media_file, media_type, demucs):
 @check_file_exists(_2_CLEANED_CHUNKS)
 def transcribe():
     runtime = load_key("whisper.runtime")
-    if runtime not in ("local", "elevenlabs", "mai"):
-        raise ValueError("Select local, elevenlabs or mai for whisper.runtime. The 302.ai WhisperX cloud service has been retired.")
+    if runtime not in ("local", "elevenlabs", "mai", "assemblyai"):
+        raise ValueError("Select local, elevenlabs, mai or assemblyai for whisper.runtime. The 302.ai WhisperX cloud service has been retired.")
     if runtime == "local" and local_backend(load_key("whisper")) == "whisperx":
         from importlib.util import find_spec
         if find_spec("whisperx") is None:
@@ -46,6 +46,11 @@ def transcribe():
     if runtime == "mai":
         from core.asr_backend.mai_asr import configured_credentials
         configured_credentials()
+    if runtime == "assemblyai":
+        from core.asr_backend import assemblyai_openrouter
+        assemblyai_openrouter.configured_key()
+        assemblyai_openrouter.configured_model()
+        assemblyai_openrouter.configured_language()
     # 1. prepare audio
     media_file, media_type = find_media_file()
     whisper = dict(load_key("whisper"))
@@ -72,6 +77,9 @@ def transcribe():
     if runtime == "mai" and str(whisper.get("mai_provider", "azure")).lower() == "openrouter":
         # OpenRouter's upstream has a roughly 60-second processing timeout.
         segments = split_audio(_RAW_AUDIO_FILE, target_len=120, win=15)
+    elif runtime == "assemblyai":
+        segments = split_audio(_RAW_AUDIO_FILE, target_len=assemblyai_openrouter.SPLIT_TARGET,
+                               win=assemblyai_openrouter.SPLIT_WINDOW)
     else:
         segments = split_audio(_RAW_AUDIO_FILE)
     
@@ -90,6 +98,9 @@ def transcribe():
     elif runtime == "mai":
         from core.asr_backend.mai_asr import transcribe_audio_mai as ts, selected_provider
         rprint(f"[cyan]🎤 Transcribing audio with MAI-Transcribe-2 via {selected_provider()}...[/cyan]")
+    elif runtime == "assemblyai":
+        ts = assemblyai_openrouter.transcribe_audio_assemblyai
+        rprint("[cyan]🎤 Transcribing audio with AssemblyAI via OpenRouter...[/cyan]")
     else:
         raise ValueError(f"Unsupported ASR runtime: {runtime}")
 

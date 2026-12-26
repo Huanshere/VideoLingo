@@ -200,6 +200,10 @@ Local recognition transcribes with **Qwen3-ASR** and then produces word timestam
 
 Windows are at most 90 s with this engine, because the audio.cpp forced aligner rejects clips of about 115 s or more. Audio is sent to the server as 16 kHz WAV over HTTP. The transcription cache keeps audio.cpp results apart from the other engines, but does not track which GGUF files or audio.cpp version the server uses: after changing them, delete `.cache/asr` to transcribe again.
 
+#### Optional AssemblyAI (OpenRouter)
+
+Choose **ASR Runtime → AssemblyAI (OpenRouter)** in the sidebar and enter an OpenRouter key (`whisper.openrouter_api_key`). It is separate from the LLM key, which is never sent to OpenRouter for recognition. The model is `assemblyai/universal-3-5-pro`; change `whisper.assemblyai_model` in `config.yaml` to use another AssemblyAI model of OpenRouter. Select the recognition language yourself: `auto` is not supported, and neither are Chinese, Japanese and other languages written without spaces, because the service returns no word timestamps for them. Longer audio is cut at pauses into parts of about two minutes. Audio is sent to the cloud and may incur charges.
+
 #### Optional MAI-Transcribe-2 (Azure Speech or OpenRouter)
 
 Choose **ASR Runtime → MAI-Transcribe-2** in the sidebar, then select **Azure Speech** or **OpenRouter** as the MAI provider. Azure uses `whisper.mai_api_key` and `whisper.mai_region` (a region such as `eastus`, a resource endpoint, or blank for detection). OpenRouter uses its own key field, `whisper.mai_openrouter_api_key`; no Azure region is needed. Existing configurations without `whisper.mai_provider` continue to use Azure. The default ASR runtime remains local Qwen3-ASR.

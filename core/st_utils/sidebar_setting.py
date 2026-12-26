@@ -222,7 +222,7 @@ def page_setting():
                 update_key("whisper.language", langs[lang])
                 st.rerun()
 
-        runtimes = ["local", "elevenlabs", "mai"]
+        runtimes = ["local", "elevenlabs", "mai", "assemblyai"]
         configured_runtime = load_key("whisper.runtime")
         if configured_runtime not in runtimes:
             st.warning(t("The 302.ai WhisperX cloud service has been retired. Select Local or ElevenLabs to continue."))
@@ -234,6 +234,7 @@ def page_setting():
                 "local": t("Local"),
                 "elevenlabs": t("ElevenLabs"),
                 "mai": t("MAI-Transcribe-2"),
+                "assemblyai": "AssemblyAI (OpenRouter)",
             }[x],
             help=t(
                 "Local Qwen3-ASR runs best on an NVIDIA GPU or Apple Silicon (CPU works but is slow); cloud recognition requires a provider API key."
@@ -261,6 +262,13 @@ def page_setting():
                 st.warning(t("WhisperX is not installed. Follow the manual page (docs/pages/docs/whisperx-manual.en-US.md) and install the extra packages yourself, or set whisper.backend to qwen."))
         if runtime == "elevenlabs":
             config_input(t("ElevenLabs API"), "whisper.elevenlabs_api_key")
+        elif runtime == "assemblyai":
+            stored_key = str(load_key_or("whisper.openrouter_api_key", "") or "")
+            router_key = st.text_input(t("OpenRouter API key"), value=stored_key, type="password",
+                                       key="assemblyai_openrouter_key")
+            if router_key != stored_key:
+                update_key("whisper.openrouter_api_key", router_key, add_missing=True)
+            st.caption(t("Audio is sent to OpenRouter for AssemblyAI and may incur charges."))
         elif runtime == "mai":
             from core.asr_backend.mai_asr import detect_region
 

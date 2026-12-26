@@ -199,6 +199,10 @@ uv run start.py
 
 使用这个引擎时每个窗口最长 90 秒，因为 audio.cpp 的强制对齐模型会拒绝约 115 秒及以上的片段。音频以 16 kHz WAV 通过 HTTP 发给服务端。识别缓存会把 audio.cpp 的结果和其他引擎分开，但不记录服务端用的是哪个 GGUF 文件或哪个 audio.cpp 版本：更换后请删除 `.cache/asr` 再重新识别。
 
+#### 可选的 AssemblyAI（OpenRouter）
+
+在侧栏选择 **ASR Runtime → AssemblyAI (OpenRouter)**，填写 OpenRouter 密钥（`whisper.openrouter_api_key`）。它与 LLM 密钥分开，识别时不会把 LLM 密钥发给 OpenRouter。默认模型是 `assemblyai/universal-3-5-pro`，要用 OpenRouter 上的其他 AssemblyAI 模型，请修改 `config.yaml` 的 `whisper.assemblyai_model`。需要手动选择识别语言：不支持 `auto`，也不支持中文、日语等不用空格分词的语言，因为服务不返回这些语言的词级时间戳。较长的音频会在停顿处切成约两分钟的片段发送。音频会发送到云端，可能产生费用。
+
 #### 可选的 MAI-Transcribe-2（Azure Speech 或 OpenRouter）
 
 在侧栏选择 **ASR Runtime → MAI-Transcribe-2**，再选择 **Azure Speech** 或 **OpenRouter**。Azure 使用 `whisper.mai_api_key` 和 `whisper.mai_region`（例如 `eastus`、资源终结点，或留空自动检测）；OpenRouter 使用单独的密钥输入框 `whisper.mai_openrouter_api_key`，不需要 Azure 区域。旧配置未设置 `whisper.mai_provider` 时仍使用 Azure。默认识别方式仍是本地 Qwen3-ASR。
