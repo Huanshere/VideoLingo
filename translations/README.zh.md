@@ -6,7 +6,7 @@
 
 <a href="https://trendshift.io/repositories/12200" target="_blank"><img src="https://trendshift.io/api/badge/repositories/12200" alt="Huanshere%2FVideoLingo | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
 
-[**English**](/README.md)｜[**简体中文**](/translations/README.zh.md)｜[**繁體中文**](/translations/README.zh-TW.md)｜[**日本語**](/translations/README.ja.md)｜[**Español**](/translations/README.es.md)｜[**Русский**](/translations/README.ru.md)｜[**Français**](/translations/README.fr.md)
+[**English**](/README.md)｜[**简体中文**](/translations/README.zh.md)｜[**繁體中文**](/translations/README.zh-TW.md)｜[**日本語**](/translations/README.ja.md)｜[**Español**](/translations/README.es.md)｜[**Русский**](/translations/README.ru.md)｜[**Français**](/translations/README.fr.md)｜[**العربية**](/translations/README.ar.md)
 
 **QQ群：875297969**
 
@@ -14,22 +14,22 @@
 
 ## 🌟 简介（[在线体验！](https://videolingo.io)）
 
-VideoLingo 是一站式视频翻译本地化配音工具，能够一键生成 Netflix 级别的高质量字幕，告别生硬机翻，告别多行字幕，还能加上高质量的克隆配音，让全世界的知识能够跨越语言的障碍共享。
+VideoLingo 在 Streamlit 界面中整合语音识别、字幕翻译、分句和配音，可生成字幕文件，以及可选的字幕视频或配音视频。翻译质量取决于原始音频、语言和所选模型。
 
 主要特点和功能：
 - 🎥 使用 yt-dlp 从 Youtube 链接下载视频
 
-- **🎙️ 使用 WhisperX 进行单词级和低幻觉字幕识别**
+- 使用 Qwen3-ASR + Qwen3-ForcedAligner 进行词级语音识别与时间对齐
 
 - **📝 使用 NLP 和 AI 进行字幕分割**
 
 - **📚 自定义 + AI 生成术语库，保证翻译连贯性**
 
-- **🔄 三步直译、反思、意译，实现影视级翻译质量**
+- 直译，以及可选的反思和自然改写
 
-- **✅ 按照 Netflix 标准检查单行长度，绝无双行字幕**
+- 按可配置的长度限制切分字幕
 
-- **🗣️ 支持 GPT-SoVITS、Azure、OpenAI 等多种配音方案**
+- **🗣️ 支持 GPT-SoVITS、OpenAI、Edge TTS 等多种配音方案**
 
 - 🚀 一键启动，在 streamlit 中一键出片
 
@@ -41,7 +41,7 @@ VideoLingo 是一站式视频翻译本地化配音工具，能够一键生成 Ne
 
 - ⏯️ 任务控制 — 处理过程中可随时暂停、继续或停止
 
-与同类项目相比的优势：**绝无多行字幕，最佳的翻译质量，无缝的配音体验**
+在同一个项目中完成转录、翻译、字幕排版和配音。
 
 ## 🎥 演示
 
@@ -75,123 +75,81 @@ https://github.com/user-attachments/assets/47d965b2-b4ab-4a0b-9d08-b49a7bf3508c
 
 **输入语言支持：**
 
-🇺🇸 英语 🤩  |  🇷🇺 俄语 😊  |  🇫🇷 法语 🤩  |  🇩🇪 德语 🤩  |  🇮🇹 意大利语 🤩  |  🇪🇸 西班牙语 🤩  |  🇯🇵 日语 😐  |  🇨🇳 中文* 😊
+🇺🇸 英语 🤩  |  🇷🇺 俄语 😊  |  🇫🇷 法语 🤩  |  🇩🇪 德语 🤩  |  🇮🇹 意大利语 🤩  |  🇪🇸 西班牙语 🤩  |  🇯🇵 日语 😊  |  🇨🇳 中文 🤩
 
-> *中文使用单独的标点增强后的 whisper 模型
-
-**翻译语言支持所有语言，配音语言取决于选取的TTS。**
+配音语言取决于所选 TTS。
 
 ## 安装
 
-遇到问题？在[**这里**](https://share.fastgpt.in/chat/share?shareId=066w11n3r9aq6879r4z0v9rh)与我们的免费在线AI助手交流获取帮助。
+VideoLingo 支持 Windows、macOS（Apple Silicon / Intel）和 Linux。
 
-> **注意:** 在 Windows 上使用 NVIDIA GPU 加速需要先完成以下步骤:
-> 1. 安装 [CUDA Toolkit 12.6](https://developer.download.nvidia.com/compute/cuda/12.6.0/local_installers/cuda_12.6.0_560.76_windows.exe)
-> 2. 安装 [CUDNN 9.3.0](https://developer.download.nvidia.com/compute/cudnn/9.3.0/local_installers/cudnn_9.3.0_windows.exe)
-> 3. 将 `C:\Program Files\NVIDIA\CUDNN\v9.3\bin\12.6` 添加到系统环境变量 PATH 中
-> 4. 重启电脑
+### 让本地 AI Agent 帮你安装 🤖
 
-> **注意:** FFmpeg 是必需的，请通过包管理器安装：
-> - Windows：```choco install ffmpeg```（通过 [Chocolatey](https://chocolatey.org/)）
-> - macOS：```brew install ffmpeg```（通过 [Homebrew](https://brew.sh/)）
-> - Linux：```sudo apt install ffmpeg```（Debian/Ubuntu）
+如果你的 AI Agent 可以操作这台电脑，直接告诉它：
 
-### 方式一：使用 uv（推荐，无需安装 Anaconda）
+> `帮我安装 GitHub 上的 Huanshere/VideoLingo，并启动它。`
 
-[uv](https://docs.astral.sh/uv/) 会自动下载 Python 3.10 并创建隔离环境，你不需要自己安装 Python 或 Anaconda。
+### Windows 一键安装 🎉
 
-> **为什么用 uv 而不是 conda？**
-> - Anaconda 安装包约 4GB，而 uv 只有约 30MB
-> - uv 能自动下载并管理所需的 Python 版本，不会和系统已有的 Python 冲突
-> - 安装速度快 10-100 倍（Rust 编写，并行下载）
-> - 一条命令搞定，不需要学习 conda 命令
+1. 从[最新版本页面](https://github.com/Huanshere/VideoLingo/releases/latest)下载 **Source code (zip)**，解压到桌面等方便找到的位置，并打开文件夹。
+2. 双击 `OneKeyStart.bat`，保持窗口打开。首次运行会自动安装 uv、Python 3.12、应用依赖和 FFmpeg，需要联网。
+3. 安装完成后，VideoLingo 会自动在浏览器中打开。在侧栏填写 API 地址、密钥和模型，就可以开始使用了。
 
-1. 克隆仓库
+### 从源码安装（Windows、macOS、Linux）
 
 ```bash
-git clone https://github.com/Huanshere/VideoLingo.git
-cd VideoLingo
+git clone https://github.com/Huanshere/VideoLingo.git && cd VideoLingo
+uv run start.py
 ```
 
-2. 一键安装（自动安装 uv + Python 3.10 + 所有依赖）
+以后在 VideoLingo 文件夹中运行 `uv run start.py` 即可启动。Apple Silicon 自动使用 MLX，Intel Mac 使用 CPU 识别。Intel Mac 默认配音只保留新生成的语音，不保留原视频的背景音。
 
-```bash
-python setup_env.py
-```
+#### Docker（可选）
 
-3. 启动应用
-
-```bash
-.venv\Scripts\streamlit run st.py        # Windows
-.venv/bin/streamlit run st.py            # macOS / Linux
-```
-
-或者在 Windows 上双击 `OneKeyStart_uv.bat`。
-
-### 方式二：使用 Conda
-
-> ⚠️ **不推荐。** 此方式今后将不再维护，请使用上方的 uv（方式一）。
-
-<details>
-<summary>点击展开 Conda 安装步骤</summary>
-
-1. 克隆仓库
-
-```bash
-git clone https://github.com/Huanshere/VideoLingo.git
-cd VideoLingo
-```
-
-2. 安装依赖（需要 `python=3.10`）
-
-```bash
-conda create -n videolingo python=3.10.0 -y
-conda activate videolingo
-python install.py
-```
-
-3. 启动应用
-
-```bash
-streamlit run st.py
-```
-
-</details>
-
-### Docker
-还可以选择使用 Docker（要求 CUDA 12.4 和 NVIDIA Driver 版本 >550），详见[Docker文档](/docs/pages/docs/docker.zh-CN.md)：
+在 Linux 上部署 NVIDIA GPU 容器，需要 Docker、兼容的显卡驱动和 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)。镜像使用相同的 Python 3.12 安装流程和应用依赖，默认 CUDA 12.8.1/cu128。匹配的 CUDA 12.6 方案及数据持久化设置见 [Docker 文档](/docs/pages/docs/docker.zh-CN.md)。
 
 ```bash
 docker build -t videolingo .
 docker run -d -p 8501:8501 --gpus all videolingo
 ```
 
-## API
+## HTTP API（替代 Excel 批处理）
+
+Agent 和脚本可以直接使用本地 HTTP API，原来的 Excel 批处理模式已由它替代。
+API 与 Streamlit 共用处理流程，保留固定 `output/`，一次执行一个操作。
+配置 `config.yaml`，在项目根目录运行下面的命令。首次使用会自动安装缺少的依赖：
+
+```bash
+uv run start.py --api
+```
+
+输入文件、启动处理、查询进度、下载结果、失败重试和串行批量处理，参见 **[HTTP API 使用文档](../docs/api.md)**。
+启动后也可打开 [交互式接口文档](http://localhost:8000/docs)。
+
+## LLM、语音识别与配音服务
 本项目支持 OpenAI-Like 格式的 api 和多种配音接口：
-- LLM: `claude-sonnet-4.6`, `gpt-5.4`, `gemini-3.1-pro`, `deepseek-v3`, `grok-4.1`, ...（按质量排序；预算方案可尝试 `gemini-3-flash` 或 `gpt-5.4-mini`）
-- WhisperX: 本地运行 WhisperX 或使用 302.ai API
-- TTS: `azure-tts`, `openai-tts`, `siliconflow-fishtts`, **`fish-tts`**, `GPT-SoVITS`, `edge-tts`, `*custom-tts`(你可以在 custom_tts.py 中自定义 TTS!)
+- LLM：自行选择兼容 OpenAI Chat Completions、能够返回流程所需结构化 JSON 的服务和模型。推荐 [OpenLux](https://www.openlux.ai/register?aff=wKYu) 中转，API 地址填 `https://api.openlux.ai/v1`。默认性价比高用 GPT-6 Luna，模型 ID 填 `gpt-6-luna`；质量更好用 GPT-6 Sol，模型 ID 填 `gpt-6-sol`；质量最好用 Claude Opus 5.5，模型 ID 填 `claude-opus-5-5`。OpenLux 中转约价见安装文档。在侧栏配置 API 地址、密钥和模型。
+- 语音识别：本地运行 Qwen3-ASR + ForcedAligner（默认），或在侧栏选择 ElevenLabs、MAI-Transcribe-2。MAI 可使用 Azure Speech 密钥或 OpenRouter 密钥（在侧栏填写）；音频会发送到选定的服务商，可能产生费用。安装器不会安装 WhisperX；若要把它当作后端，见 [WhisperX（手动安装）](../docs/pages/docs/whisperx-manual.zh-CN.md)。
+- TTS：OpenAI、Fish Audio、SiliconFlow Fish/CosyVoice2、GPT-SoVITS、Edge TTS、F5-TTS，以及 `core/tts_backend/custom_tts.py` 中的自定义适配器。
 
-> **注意：** VideoLingo 现已与 **[302.ai](https://gpt302.saaslink.net/C2oHR9)** 集成，**一个 API KEY** 即可同时支持 LLM、WhisperX 和 TTS！同时也支持完全本地部署，使用 Ollama 作为 LLM 和 Edge-TTS 作为配音，无需云端 API！
-
-详细的安装、API 配置、批量说明可以参见文档：[English](/docs/pages/docs/start.en-US.md) | [简体中文](/docs/pages/docs/start.zh-CN.md)
+详细的安装、LLM 配置和使用说明可以参见文档：[English](/docs/pages/docs/start.en-US.md) | [简体中文](/docs/pages/docs/start.zh-CN.md)
 
 ## 当前限制
-1. WhisperX 转录效果可能受到视频背景声影响，因为使用了 wav2vac 模型进行对齐。对于背景音乐较大的视频，请开启人声分离增强。另外，如果字幕以数字或特殊符号结尾，可能会导致提前截断，这是因为 wav2vac 无法将数字字符（如"1"）映射到其发音形式（"one"）。
+1. 背景噪音和各语言的对齐模型会影响识别及词级时间戳，人声分离可能有所帮助。数字、符号可能缺少可靠的词级时间，需要检查生成的字幕。
 
-2. 使用较弱模型时容易在中间过程报错，这是因为对响应的 json 格式要求较为严格。如果出现此错误，请删除 `output` 文件夹后更换 llm 重试，否则重复执行会读取上次错误的响应导致同样错误。
+2. LLM 输出需满足流程要求的 JSON 结构，失败时检查 `output/gpt_log/error.json`。重试可能复用已成功的响应缓存和已完成的输出，仅更换模型不会重做所有步骤。不要一开始就删除全部输出。
 
-3. 配音功能由于不同语言的语速和语调差异，还受到翻译步骤的影响，可能不能 100% 完美，但本项目做了非常多的语速上的工程处理，尽可能保证配音效果。
+3. 配音质量和时间匹配取决于翻译、TTS 服务及语速，变速处理不能保证表达自然或完全同步。
 
-4. **多语言视频转录识别仅仅只会保留主要语言**，这是由于 whisperX 在强制对齐单词级字幕时使用的是针对单个语言的特化模型，会因为不认识另一种语言而删去。
+4. 本地识别在每个音频片段中使用一种主要识别和对齐语言，混合语言语音不保证每种语言的文字和时间都准确。
 
-5. **无法多角色分别配音**，whisperX 的说话人区分效果不够好用。
+5. 配音流程不会自动为每个说话人分配不同的声音。
 
 ## 📄 许可证
 
 本项目采用 Apache 2.0 许可证，衷心感谢以下开源项目的贡献：
 
-[whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
+[Qwen3-ASR](https://github.com/Qwen/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
 
 ## 📬 联系
 

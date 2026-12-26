@@ -6,20 +6,23 @@ from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskPr
 from rich.console import Console
 from core.utils import *
 from core.utils.models import *
+from core.utils.srt import format_srt_time
+from core.utils.task_literals import parse_task_literal
 console = Console()
 
 DUB_VOCAL_FILE = 'output/dub.mp3'
 
 DUB_SUB_FILE = 'output/dub.srt'
+DUB_SRC_SUB_FILE = 'output/dub_src.srt'
 OUTPUT_FILE_TEMPLATE = f"{_AUDIO_SEGS_DIR}/{{}}.wav"
 
 def load_and_flatten_data(excel_file):
     """Load and flatten Excel data"""
     df = pd.read_excel(excel_file)
-    lines = [eval(line) if isinstance(line, str) else line for line in df['lines'].tolist()]
+    lines = [parse_task_literal(line) for line in df['lines'].tolist()]
     lines = [item for sublist in lines for item in sublist]
     
-    new_sub_times = [eval(time) if isinstance(time, str) else time for time in df['new_sub_times'].tolist()]
+    new_sub_times = [parse_task_literal(time) for time in df['new_sub_times'].tolist()]
     new_sub_times = [item for sublist in new_sub_times for item in sublist]
     
     return df, lines, new_sub_times
@@ -29,7 +32,7 @@ def get_audio_files(df):
     audios = []
     for index, row in df.iterrows():
         number = row['number']
-        line_count = len(eval(row['lines']) if isinstance(row['lines'], str) else row['lines'])
+        line_count = len(parse_task_literal(row['lines']))
         for line_index in range(line_count):
             temp_file = OUTPUT_FILE_TEMPLATE.format(f"{number}_{line_index}")
             audios.append(temp_file)
@@ -83,19 +86,31 @@ def merge_audio_segments(audios, new_sub_times, sample_rate):
     
     return merged_audio
 
-def create_srt_subtitle():
-    df, lines, new_sub_times = load_and_flatten_data(_8_1_AUDIO_TASK)
-    
-    with open(DUB_SUB_FILE, 'w', encoding='utf-8') as f:
-        for i, ((start_time, end_time), line) in enumerate(zip(new_sub_times, lines), 1):
-            start_str = f"{int(start_time//3600):02d}:{int((start_time%3600)//60):02d}:{int(start_time%60):02d},{int((start_time*1000)%1000):03d}"
-            end_str = f"{int(end_time//3600):02d}:{int((end_time%3600)//60):02d}:{int(end_time%60):02d},{int((end_time*1000)%1000):03d}"
-            
+def write_srt(path, times, lines):
+    with open(path, 'w', encoding='utf-8') as f:
+        for i, ((start_time, end_time), line) in enumerate(zip(times, lines), 1):
+            start_str = format_srt_time(start_time)
+            end_str = format_srt_time(end_time)
+
             f.write(f"{i}\n")
             f.write(f"{start_str} --> {end_str}\n")
             f.write(f"{line}\n\n")
-    
-    rprint(f"[bold green]✅ Subtitle file created: {DUB_SUB_FILE}[/bold green]")
+    rprint(f"[bold green]✅ Subtitle file created: {path}[/bold green]")
+
+def create_srt_subtitle():
+    df, lines, new_sub_times = load_and_flatten_data(_8_1_AUDIO_TASK)
+    write_srt(DUB_SUB_FILE, new_sub_times, lines)
+
+    # The source lines on the timeline of the dub, for bilingual subtitles in the dubbed video
+    if os.path.exists(DUB_SRC_SUB_FILE):
+        os.remove(DUB_SRC_SUB_FILE)
+    if 'src_lines' in df.columns:
+        try:
+            src_lines = [line for row in df['src_lines'].tolist() for line in parse_task_literal(row)]
+        except (TypeError, ValueError, SyntaxError):
+            src_lines = []
+        if len(src_lines) == len(lines):
+            write_srt(DUB_SRC_SUB_FILE, new_sub_times, src_lines)
 
 def merge_full_audio():
     """Main function: Process the complete audio merging process"""

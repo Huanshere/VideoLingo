@@ -1,7 +1,5 @@
 import re
 
-from core.utils.config_utils import load_key
-
 
 def _normalize(value):
     return re.sub(r"[^\w']+", '', str(value).lower(), flags=re.UNICODE)
@@ -39,11 +37,8 @@ def find_repetition_loops(words, min_cycles=12, max_period=4):
     return loops
 
 
-def validate_transcript_quality(df):
-    try:
-        max_cycles = int(load_key('whisper.max_repetition_cycles'))
-    except KeyError:
-        max_cycles = 12
+def validate_transcript_quality(df, max_cycles=0):
+    max_cycles = int(max_cycles or 0)
     if max_cycles <= 0 or df.empty:
         return
     loops = find_repetition_loops(df['text'].tolist(), min_cycles=max_cycles)
@@ -55,6 +50,6 @@ def validate_transcript_quality(df):
     )
     raise RuntimeError(
         f"ASR quality check found {len(loops)} repetition loop(s): {examples}. "
-        "Review the Whisper output/settings before starting paid LLM steps, or set "
+        "Check the recognition settings before starting paid LLM steps, or set "
         "whisper.max_repetition_cycles to 0 to disable this guard."
     )

@@ -5,6 +5,7 @@ from rich.console import Console
 from rich.panel import Panel
 from core.prompts import get_subtitle_trim_prompt
 from core.tts_backend.estimate_duration import init_estimator, estimate_duration
+from core.task_runner import StopTask
 from core.utils import *
 from core.utils.models import *
 
@@ -35,6 +36,8 @@ def check_len_then_trim(text, duration):
         try:    
             response = ask_gpt(prompt, resp_type='json', log_title='sub_trim', valid_def=valid_trim)
             shortened_text = response['result']
+        except StopTask:
+            raise
         except Exception:
             rprint("[bold red]🚫 AI refused to answer due to sensitivity, so manually remove punctuation[/bold red]")
             shortened_text = re.sub(r'[,.!?;:，。！？；：]', ' ', text).strip()

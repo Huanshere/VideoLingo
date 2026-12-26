@@ -6,28 +6,28 @@
 
 <a href="https://trendshift.io/repositories/12200" target="_blank"><img src="https://trendshift.io/api/badge/repositories/12200" alt="Huanshere%2FVideoLingo | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
 
-[**English**](/README.md)｜[**简体中文**](/translations/README.zh.md)｜[**繁體中文**](/translations/README.zh-TW.md)｜[**日本語**](/translations/README.ja.md)｜[**Español**](/translations/README.es.md)｜[**Русский**](/translations/README.ru.md)｜[**Français**](/translations/README.fr.md)
+[**English**](/README.md)｜[**简体中文**](/translations/README.zh.md)｜[**繁體中文**](/translations/README.zh-TW.md)｜[**日本語**](/translations/README.ja.md)｜[**Español**](/translations/README.es.md)｜[**Русский**](/translations/README.ru.md)｜[**Français**](/translations/README.fr.md)｜[**العربية**](/translations/README.ar.md)
 
 </div>
 
 ## 🌟 Aperçu ([Essayez VL maintenant !](https://videolingo.io))
 
-VideoLingo est un outil tout-en-un de traduction, de localisation et de doublage vidéo visant à générer des sous-titres de qualité Netflix. Il élimine les traductions automatiques rigides et les sous-titres multi-lignes tout en ajoutant un doublage de haute qualité, permettant le partage des connaissances à l'échelle mondiale au-delà des barrières linguistiques.
+VideoLingo réunit reconnaissance vocale, traduction, segmentation des sous-titres et doublage dans Streamlit. Il produit des fichiers de sous-titres et, en option, des vidéos sous-titrées ou doublées. La qualité dépend de l'audio source, de la langue et des modèles choisis.
 
 Fonctionnalités principales :
 - 🎥 Téléchargement de vidéos YouTube via yt-dlp
 
-- **🎙️ Reconnaissance de sous-titres au niveau des mots et à faible illusion avec WhisperX**
+- Reconnaissance vocale et alignement au niveau des mots avec Qwen3-ASR + Qwen3-ForcedAligner
 
 - **📝 Segmentation des sous-titres basée sur le NLP et l'IA**
 
 - **📚 Terminologie personnalisée + générée par IA pour une traduction cohérente**
 
-- **🔄 Processus en 3 étapes : Traduction-Réflexion-Adaptation pour une qualité cinématographique**
+- Traduction directe avec réflexion et reformulation naturelle facultatives
 
-- **✅ Sous-titres uniquement sur une ligne, aux normes Netflix**
+- Segmentation des sous-titres avec limites de longueur configurables
 
-- **🗣️ Doublage avec GPT-SoVITS, Azure, OpenAI et plus**
+- **🗣️ Doublage avec GPT-SoVITS, OpenAI, Edge TTS et plus**
 
 - 🚀 Démarrage et traitement en un clic dans Streamlit
 
@@ -39,7 +39,7 @@ Fonctionnalités principales :
 
 - ⏯️ Contrôle des tâches — mettez en pause, reprenez ou arrêtez le traitement à n'importe quelle étape
 
-Différence par rapport aux projets similaires : **Sous-titres sur une seule ligne uniquement, qualité de traduction supérieure, expérience de doublage transparente**
+Le projet rassemble transcription, traduction, mise en page des sous-titres et doublage.
 
 ## 🎥 Démo
 
@@ -73,85 +73,38 @@ https://github.com/user-attachments/assets/47d965b2-b4ab-4a0b-9d08-b49a7bf3508c
 
 **Support des langues d'entrée (d'autres à venir) :**
 
-🇺🇸 Anglais 🤩 | 🇷🇺 Russe 😊 | 🇫🇷 Français 🤩 | 🇩🇪 Allemand 🤩 | 🇮🇹 Italien 🤩 | 🇪🇸 Espagnol 🤩 | 🇯🇵 Japonais 😐 | 🇨🇳 Chinois* 😊
+🇺🇸 Anglais 🤩 | 🇷🇺 Russe 😊 | 🇫🇷 Français 🤩 | 🇩🇪 Allemand 🤩 | 🇮🇹 Italien 🤩 | 🇪🇸 Espagnol 🤩 | 🇯🇵 Japonais 😊 | 🇨🇳 Chinois 🤩
 
-> *Le chinois utilise un modèle whisper séparé amélioré par la ponctuation, pour l'instant...
-
-**La traduction prend en charge toutes les langues, tandis que la langue de doublage dépend de la méthode TTS choisie.**
+Les langues de doublage dépendent du service TTS choisi.
 
 ## Installation
 
-Vous rencontrez un problème ? Discutez avec notre agent IA gratuit en ligne [**ici**](https://share.fastgpt.in/chat/share?shareId=066w11n3r9aq6879r4z0v9rh) pour vous aider.
+VideoLingo fonctionne sous Windows, macOS (Apple Silicon / Intel) et Linux.
 
-> **Note :** Pour les utilisateurs Windows avec un GPU NVIDIA, suivez ces étapes avant l'installation :
-> 1. Installez [CUDA Toolkit 12.6](https://developer.download.nvidia.com/compute/cuda/12.6.0/local_installers/cuda_12.6.0_560.76_windows.exe)
-> 2. Installez [CUDNN 9.3.0](https://developer.download.nvidia.com/compute/cudnn/9.3.0/local_installers/cudnn_9.3.0_windows.exe)
-> 3. Ajoutez `C:\Program Files\NVIDIA\CUDNN\v9.3\bin\12.6` à votre PATH système
-> 4. Redémarrez votre ordinateur
+### Demander à votre agent IA local 🤖
 
-> **Note :** FFmpeg est requis. Veuillez l'installer via les gestionnaires de paquets :
-> - Windows : ```choco install ffmpeg``` (via [Chocolatey](https://chocolatey.org/))
-> - macOS : ```brew install ffmpeg``` (via [Homebrew](https://brew.sh/))
-> - Linux : ```sudo apt install ffmpeg``` (Debian/Ubuntu)
+Si votre agent IA peut utiliser votre ordinateur, envoyez-lui ce message :
 
-### Option A : Utiliser uv (Recommande)
+> Installe et lance Huanshere/VideoLingo depuis GitHub sur mon ordinateur.
 
-[uv](https://docs.astral.sh/uv/) telecharge automatiquement Python 3.10 et cree un environnement isole. Pas besoin d'installer Python ou Anaconda manuellement.
+### Windows : installation en un clic 🎉
 
-1. Clonez le depot
+1. Téléchargez **Source code (zip)** depuis la [dernière version](https://github.com/Huanshere/VideoLingo/releases/latest), décompressez l’archive sur le Bureau ou dans un autre dossier, puis ouvrez ce dossier.
+2. Double-cliquez sur `OneKeyStart.bat` et gardez la fenêtre ouverte. Au premier lancement, le script installe automatiquement uv, Python 3.12, les dépendances et FFmpeg. Une connexion Internet est nécessaire.
+3. Après l’installation, VideoLingo s’ouvre automatiquement dans le navigateur. Renseignez l’URL de l’API, la clé et le modèle dans la barre latérale pour commencer.
+
+### Installation depuis le code source (Windows, macOS, Linux)
 
 ```bash
-git clone https://github.com/Huanshere/VideoLingo.git
-cd VideoLingo
+git clone https://github.com/Huanshere/VideoLingo.git && cd VideoLingo
+uv run start.py
 ```
 
-2. Configuration en une commande (installe uv + Python 3.10 + toutes les dependances)
+Pour le relancer, exécutez `uv run start.py` dans le dossier VideoLingo. Apple Silicon utilise MLX ; les Mac Intel utilisent le CPU pour la reconnaissance. Par défaut, le doublage sur Mac Intel utilise la nouvelle voix sans conserver le son de fond original.
 
-```bash
-python setup_env.py
-```
+#### Docker (facultatif)
 
-3. Demarrer l'application
-
-```bash
-.venv\Scripts\streamlit run st.py        # Windows
-.venv/bin/streamlit run st.py            # macOS / Linux
-```
-
-Ou double-cliquez sur `OneKeyStart_uv.bat` sous Windows.
-
-### Option B : Utiliser Conda
-
-> ⚠️ **Non recommandé.** Cette méthode ne sera plus maintenue à l'avenir. Veuillez utiliser uv (Option A) ci-dessus.
-
-<details>
-<summary>Cliquez pour afficher les etapes d'installation avec Conda</summary>
-
-1. Clonez le depot
-
-```bash
-git clone https://github.com/Huanshere/VideoLingo.git
-cd VideoLingo
-```
-
-2. Installez les dependances (necessite `python=3.10`)
-
-```bash
-conda create -n videolingo python=3.10.0 -y
-conda activate videolingo
-python install.py
-```
-
-3. Demarrer l'application
-
-```bash
-streamlit run st.py
-```
-
-</details>
-
-### Docker
-Alternativement, vous pouvez utiliser Docker (nécessite CUDA 12.4 et NVIDIA Driver version >550), voir [Documentation Docker](/docs/pages/docs/docker.en-US.md) :
+Pour un conteneur NVIDIA sous Linux, installez Docker, un pilote compatible et le [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html). L'image utilise la même installation Python 3.12 et les mêmes dépendances, avec CUDA 12.8.1/cu128 par défaut. Voir la [documentation Docker](/docs/pages/docs/docker.en-US.md) pour la variante CUDA 12.6 et la persistance des données.
 
 ```bash
 docker build -t videolingo .
@@ -160,31 +113,29 @@ docker run -d -p 8501:8501 --gpus all videolingo
 
 ## APIs
 VideoLingo prend en charge le format d'API OpenAI et diverses interfaces TTS :
-- LLM : `claude-sonnet-4.6`, `gpt-5.4`, `gemini-3.1-pro`, `deepseek-v3`, `grok-4.1`, ... (triés par qualité ; pour les options économiques essayez `gemini-3-flash` ou `gpt-5.4-mini`)
-- WhisperX : Exécutez whisperX localement ou utilisez l'API 302.ai
-- TTS : `azure-tts`, `openai-tts`, `siliconflow-fishtts`, **`fish-tts`**, `GPT-SoVITS`, `edge-tts`, `*custom-tts`(Vous pouvez modifier votre propre TTS dans custom_tts.py !)
-
-> **Note :** VideoLingo fonctionne avec **[302.ai](https://gpt302.saaslink.net/C2oHR9)** - une seule clé API pour tous les services (LLM, WhisperX, TTS). Ou exécutez localement avec Ollama et Edge-TTS gratuitement, sans API nécessaire !
+- LLM : choisissez un fournisseur compatible avec OpenAI Chat Completions et un modèle capable de produire le JSON structuré requis. Configurez l'URL API, la clé et le modèle dans la barre latérale.
+- Reconnaissance vocale : Qwen3-ASR + ForcedAligner en local (par défaut), ElevenLabs ou MAI-Transcribe-2. MAI accepte une clé Azure Speech ou OpenRouter (saisie dans la barre latérale) ; l'audio est envoyé au fournisseur choisi et peut entraîner des frais. L'installateur n'installe pas WhisperX ; pour l'utiliser comme backend, voir [WhisperX (installation manuelle)](../docs/pages/docs/whisperx-manual.en-US.md).
+- TTS : OpenAI, Fish Audio, SiliconFlow Fish/CosyVoice2, GPT-SoVITS, Edge TTS, F5-TTS et adaptateur personnalisé dans `core/tts_backend/custom_tts.py`.
 
 Pour des instructions détaillées sur l'installation, la configuration de l'API et le mode batch, veuillez consulter la documentation : [English](/docs/pages/docs/start.en-US.md) | [中文](/docs/pages/docs/start.zh-CN.md)
 
 ## Limitations actuelles
 
-1. Les performances de transcription de WhisperX peuvent être affectées par le bruit de fond de la vidéo, car il utilise le modèle wav2vac pour l'alignement. Pour les vidéos avec une musique de fond forte, veuillez activer l'amélioration de la séparation vocale. De plus, les sous-titres se terminant par des chiffres ou des caractères spéciaux peuvent être tronqués prématurément en raison de l'incapacité de wav2vac à mapper les caractères numériques (par exemple, "1") à leur forme parlée ("un").
+1. Le bruit et les modèles d'alignement propres à chaque langue influencent la reconnaissance et les horodatages. La séparation vocale peut aider. Vérifiez les sous-titres : nombres et symboles peuvent manquer d'horodatages fiables.
 
-2. L'utilisation de modèles plus faibles peut entraîner des erreurs lors des processus intermédiaires en raison des exigences strictes de format JSON pour les réponses. Si cette erreur se produit, veuillez supprimer le dossier `output` et réessayer avec un LLM différent, sinon l'exécution répétée lira la réponse erronée précédente causant la même erreur.
+2. Les réponses doivent respecter la structure JSON attendue. En cas d'erreur, consultez `output/gpt_log/error.json`. Les réponses réussies en cache et les étapes terminées peuvent être réutilisées ; changer de modèle ne les régénère pas toutes. Ne commencez pas par supprimer toutes les sorties.
 
-3. La fonction de doublage peut ne pas être parfaite à 100% en raison des différences de débit et d'intonation entre les langues, ainsi que de l'impact de l'étape de traduction. Cependant, ce projet a mis en œuvre un traitement d'ingénierie extensif pour les débits de parole afin d'assurer les meilleurs résultats de doublage possibles.
+3. La qualité et le timing du doublage dépendent de la traduction, du service TTS et du débit. L'ajustement de vitesse ne garantit ni naturel ni synchronisation parfaite.
 
-4. **La reconnaissance de transcription vidéo multilingue ne conservera que la langue principale**. C'est parce que whisperX utilise un modèle spécialisé pour une seule langue lors de l'alignement forcé des sous-titres au niveau des mots, et supprimera les langues non reconnues.
+4. La reconnaissance locale utilise une langue principale de reconnaissance et d'alignement par segment audio. Pour un discours multilingue, le texte et les horodatages ne sont pas garantis dans toutes les langues.
 
-5. **Impossible de doubler séparément plusieurs personnages**, car la capacité de distinction des locuteurs de whisperX n'est pas suffisamment fiable.
+5. Le doublage n'attribue pas automatiquement une voix différente à chaque locuteur.
 
 ## 📄 Licence
 
 Ce projet est sous licence Apache 2.0. Remerciements spéciaux aux projets open source suivants pour leurs contributions :
 
-[whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
+[Qwen3-ASR](https://github.com/Qwen/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
 
 ## 📬 Contactez-moi
 
@@ -198,4 +149,4 @@ Ce projet est sous licence Apache 2.0. Remerciements spéciaux aux projets open 
 
 ---
 
-<p align="center">Si vous trouvez VideoLingo utile, donnez-moi une ⭐️ !</p> 
+<p align="center">Si vous trouvez VideoLingo utile, donnez-moi une ⭐️ !</p>

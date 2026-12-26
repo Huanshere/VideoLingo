@@ -1,9 +1,13 @@
 import os
+import re
 import json
+import ipaddress
 from threading import Lock
+from urllib.parse import urlparse
 import json_repair
 from openai import OpenAI
-from core.utils.config_utils import load_key
+from core.utils.config_utils import load_key, load_key_or
+from core.utils.openrouter import openrouter_headers
 from rich import print as rprint
 from core.utils.decorator import NonRetryableError, except_handler
 
@@ -17,13 +21,6 @@ GPT_LOG_FOLDER = 'output/gpt_log'
 USAGE_FILE = os.path.join(GPT_LOG_FOLDER, 'usage.json')
 
 
-def _load_optional_key(key, default):
-    try:
-        return load_key(key)
-    except KeyError:
-        return default
-
-
 def _load_usage():
     if not os.path.exists(USAGE_FILE):
         return {'requests': 0, 'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0}
@@ -32,10 +29,12 @@ def _load_usage():
 
 
 def _check_usage_limit():
-    max_tokens = int(_load_optional_key('api.max_total_tokens', 0) or 0)
+    max_tokens = int(load_key_or('api.max_total_tokens', 0) or 0)
+    if max_tokens <= 0:
+        return
     with USAGE_LOCK:
         total_tokens = int(_load_usage().get('total_tokens', 0))
-    if max_tokens > 0 and total_tokens >= max_tokens:
+    if total_tokens >= max_tokens:
         raise NonRetryableError(
             f"LLM token limit reached: {total_tokens} >= {max_tokens}. "
             "Increase api.max_total_tokens or set it to 0 to continue."
@@ -58,16 +57,18 @@ def _record_usage(usage, log_title):
         stage = stages.setdefault(log_title, {'requests': 0, 'total_tokens': 0})
         stage['requests'] += 1
         stage['total_tokens'] += total_tokens
-        os.makedirs(GPT_LOG_FOLDER, exist_ok=True)
-        with open(USAGE_FILE, 'w', encoding='utf-8') as f:
+        os.makedirs(os.path.dirname(USAGE_FILE), exist_ok=True)
+        # Replace the file in one step: a half-written one would break every later request.
+        with open(USAGE_FILE + '.tmp', 'w', encoding='utf-8') as f:
             json.dump(totals, f, ensure_ascii=False, indent=2)
+        os.replace(USAGE_FILE + '.tmp', USAGE_FILE)
         return totals
 
 
 def _deepseek_extra_body(base_url):
     if 'api.deepseek.com' not in base_url:
         return None
-    thinking = _load_optional_key('api.thinking', 'disabled')
+    thinking = load_key_or('api.thinking', 'disabled')
     return {'thinking': {'type': thinking}}
 
 def _save_cache(model, prompt, resp_content, resp_type, resp, message=None, log_title="default"):
@@ -93,13 +94,71 @@ def _load_cache(prompt, resp_type, log_title):
         return False
 
 # ------------
+# api key
+# ------------
+
+LOCAL_API_KEY = "not-needed"  # the OpenAI client refuses an empty key; local servers ignore it
+
+def is_local_endpoint(base_url):
+    """Ollama, LM Studio, vLLM... on this machine or the private network need no API key."""
+    host = (urlparse(base_url if "//" in str(base_url) else f"//{base_url}").hostname or "").lower()
+    if host in ("localhost", "host.docker.internal") or host.endswith((".local", ".localhost")):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_private or address.is_unspecified
+
+def get_api_key():
+    key = load_key("api.key")
+    if key:
+        return key
+    if is_local_endpoint(load_key("api.base_url")):
+        return LOCAL_API_KEY
+    raise ValueError("API key is not set")
+
+# ------------
+# base url
+# ------------
+
+def normalize_base_url(base_url):
+    """Accept the forms people paste: with or without /v1, or the full chat completions URL."""
+    base_url = str(base_url or "").strip()
+    if 'ark' in base_url:
+        return "https://ark.cn-beijing.volces.com/api/v3" # huoshan base url
+    base_url = re.sub(r'/chat/completions/?$', '', base_url.rstrip('/'))
+    if 'v1' not in base_url and not re.search(r'/v\d+$', base_url):  # e.g. .../api/paas/v4
+        base_url = base_url.strip('/') + '/v1'
+    return base_url
+
+# ------------
+# parse json response
+# ------------
+
+def parse_json_response(resp_content):
+    """Read the JSON object of a reply that may carry reasoning or prose around it."""
+    text = re.sub(r'<think>.*?</think>', '', resp_content or '', flags=re.DOTALL | re.IGNORECASE)
+    text = re.split(r'</think>', text, flags=re.IGNORECASE)[-1]  # opening tag cut off by the server
+    text = re.sub(r'<think>.*', '', text, flags=re.DOTALL | re.IGNORECASE)  # reasoning never closed
+    blocks = re.findall(r'```(?:json)?[ \t]*\n(.*?)```', text, flags=re.DOTALL | re.IGNORECASE)
+    candidates = [block for block in reversed(blocks) if '{' in block] + [text]
+    resp = None
+    for candidate in candidates:
+        resp = json_repair.loads(candidate)
+        if isinstance(resp, list):  # prose with several braces: the answer is the last object
+            resp = next((item for item in reversed(resp) if isinstance(item, dict)), resp)
+        if isinstance(resp, dict) and resp:
+            return resp
+    raise ValueError(f"❎ API response is not a JSON object: {str(resp_content)[:200]!r}")
+
+# ------------
 # ask gpt once
 # ------------
 
 @except_handler("GPT request failed", retry=5)
 def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
-    if not load_key("api.key"):
-        raise ValueError("API key is not set")
+    api_key = get_api_key()
     # check cache
     cached = _load_cache(prompt, resp_type, log_title)
     if cached:
@@ -109,12 +168,12 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
     _check_usage_limit()
 
     model = load_key("api.model")
-    base_url = load_key("api.base_url")
-    if 'ark' in base_url:
-        base_url = "https://ark.cn-beijing.volces.com/api/v3" # huoshan base url
-    elif 'v1' not in base_url:
-        base_url = base_url.strip('/') + '/v1'
-    client = OpenAI(api_key=load_key("api.key"), base_url=base_url)
+    base_url = normalize_base_url(load_key("api.base_url"))
+    client_kwargs = {"api_key": api_key, "base_url": base_url}
+    extra_headers = openrouter_headers(base_url)
+    if extra_headers:
+        client_kwargs["default_headers"] = extra_headers
+    client = OpenAI(**client_kwargs)
     response_format = {"type": "json_object"} if resp_type == "json" and load_key("api.llm_support_json") else None
 
     messages = [{"role": "user", "content": prompt}]
@@ -122,9 +181,10 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
     params = dict(
         model=model,
         messages=messages,
-        response_format=response_format,
         timeout=300
     )
+    if response_format is not None:
+        params["response_format"] = response_format
     extra_body = _deepseek_extra_body(base_url)
     if extra_body:
         params['extra_body'] = extra_body
@@ -139,7 +199,11 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
     # process and return full result
     resp_content = resp_raw.choices[0].message.content
     if resp_type == "json":
-        resp = json_repair.loads(resp_content)
+        try:
+            resp = parse_json_response(resp_content)
+        except ValueError as e:
+            _save_cache(model, prompt, resp_content, resp_type, None, log_title="error", message=str(e))
+            raise
     else:
         resp = resp_content
     
