@@ -933,6 +933,7 @@ def _dub_video(monkeypatch, tmp_path, codec, container, has_background=True):
     monkeypatch.setattr(merge, 'find_video_files', lambda: str(source))
     monkeypatch.setattr(merge, '_BACKGROUND_AUDIO_FILE', 'output/background.wav')
     monkeypatch.setattr(merge, 'load_key', {'burn_subtitles': False, 'ffmpeg_gpu': False}.__getitem__)
+    monkeypatch.setattr(merge, 'load_key_or', lambda key, default: default)
     monkeypatch.setattr(merge, 'check_cancel', lambda: None)
     merge.merge_video_audio()
     probe = subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-of', 'json',

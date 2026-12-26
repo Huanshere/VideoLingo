@@ -34,6 +34,8 @@
     "Video Resolution": "影片解析度",
     "Recommended for videos with loud background noise, but will increase processing time": "建議用於背景噪音較大的影片,但會增加處理時間",
     "Dubbing Settings": "配音設定",
+    "Original voice volume in dubbed video": "配音影片中的原聲音量",
+    "Without vocal separation, this also adjusts the original background audio.": "未分離人聲時，原片的背景音量亦會一併調整。",
     "TTS Method": "TTS方法",
     "SiliconFlow API Key": "SiliconFlow API金鑰",
     "Mode Selection": "模式選擇",

@@ -387,6 +387,16 @@ def page_setting():
             update_key("pause_after_translate", pause_after_translate, add_missing=True)
             st.rerun()
     with st.expander(t("Dubbing Settings"), expanded=True):
+        if not audio_only:
+            original_volume = int(load_key_or("dub_original_volume", 0))
+            volume = st.slider(
+                t("Original voice volume in dubbed video"), 0, 100, original_volume, format="%d%%",
+                help=t("Without vocal separation, this also adjusts the original background audio."),
+            )
+            if volume != original_volume:
+                update_key("dub_original_volume", volume, add_missing=True)
+                st.rerun()
+
         tts_method_labels = {
             "openai_tts": t("OpenAI TTS"),
             "fish_audio": t("Fish Audio"),

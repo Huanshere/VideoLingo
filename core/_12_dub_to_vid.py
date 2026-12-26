@@ -48,6 +48,9 @@ def merge_video_audio():
 
     VIDEO_FILE = find_video_files()
     background_file = _BACKGROUND_AUDIO_FILE
+    original_volume = int(load_key_or("dub_original_volume", 0))
+    if not 0 <= original_volume <= 100:
+        raise ValueError("dub_original_volume must be between 0 and 100")
     
     burn_subtitles = load_key("burn_subtitles")
 
@@ -79,15 +82,30 @@ def merge_video_audio():
     else:
         rprint("[bold yellow]Subtitles are not burned in: the dubbed audio is merged into the original video.[/bold yellow]")
     audio_filter = None
+    audio = '1:a'
     if has_background:
         audio_filter = '[1:a][2:a]amix=inputs=2:duration=first:dropout_transition=3[a]'
-    else:
+        audio = '[a]'
+    elif not original_volume:
         rprint('[yellow]Original background audio is unavailable; exporting the dubbed voice alone.[/yellow]')
+
+    if original_volume:
+        # With Demucs the background is already in the mix. Only add the vocal stem.
+        original = _VOCAL_AUDIO_FILE if has_background else _RAW_AUDIO_FILE
+        if not os.path.isfile(original):
+            raise FileNotFoundError(f"Missing original audio for dubbing: {original}")
+        cmd.extend(['-i', original])
+        base = f'{audio_filter};[a]' if has_background else '[1:a]'
+        track = 3 if has_background else 2
+        # The last dubbed line can end before the original soundtrack.
+        audio_filter = (f'{base}[{track}:a]amix=inputs=2:weights=1 {original_volume / 100}:'
+                        'duration=longest:normalize=0,alimiter=limit=0.95:level=0:latency=1[mix]')
+        audio = '[mix]'
 
     def with_filters(video_filter):
         filters = [graph for graph in (video_filter, audio_filter) if graph]
         full = cmd + (['-filter_complex', ';'.join(filters)] if filters else [])
-        return full + ['-map', '[v]' if burn_subtitles else '0:v:0', '-map', '[a]' if has_background else '1:a']
+        return full + ['-map', '[v]' if burn_subtitles else '0:v:0', '-map', audio]
 
     encoder = []
     if load_key("ffmpeg_gpu"):
