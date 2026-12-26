@@ -4,29 +4,61 @@ from core._1_ytdlp import find_media_file
 from core.utils.models import *
 from core.asr_backend import transcription_cache as cache
 
-@check_file_exists(_2_CLEANED_CHUNKS)
-def transcribe():
-    runtime = load_key("whisper.runtime")
-    if runtime not in ("local", "elevenlabs", "assemblyai"):
-        raise ValueError("Select local, elevenlabs, or assemblyai for whisper.runtime. The 302.ai WhisperX cloud service has been retired.")
-    # 1. prepare audio
-    media_file, media_type = find_media_file()
-    whisper = load_key("whisper")
-    demucs = load_key("demucs")
-    key = cache.cache_key(media_file, whisper, demucs) if whisper.get("cache", True) else None
-    cached = cache.read_result(key, "complete") if key else None
+def local_backend(whisper):
+    """Local ASR backend: "qwen" (default) or "whisperx" (install the packages yourself)."""
+    backend = str(whisper.get("backend", "qwen")).lower()
+    if backend not in ("qwen", "whisperx"):
+        raise ValueError(f"whisper.backend must be 'qwen' or 'whisperx', got {backend!r}")
+    return backend
+
+WHISPERX_NOT_INSTALLED = (
+    "WhisperX is not installed. "
+    "Follow the manual page (docs/pages/docs/whisperx-manual.en-US.md) "
+    "and install the extra packages yourself, or set whisper.backend to qwen."
+)
+
+def prepare_audio(media_file, media_type, demucs):
+    """The audio of the input for the recognition and the dubbing. Returns the audio with the voice."""
     if media_type == "video":
         convert_video_to_audio(media_file)
     else:
         prepare_audio_for_asr(media_file)
 
-    # 2. Demucs vocal separation:
-    if demucs:
-        from core.asr_backend.demucs_vl import demucs_audio
-        demucs_audio()
-        vocal_audio = normalize_audio_volume(_VOCAL_AUDIO_FILE, _VOCAL_AUDIO_FILE, format="mp3")
-    else:
-        vocal_audio = _RAW_AUDIO_FILE
+    # Demucs vocal separation:
+    if not demucs:
+        return _RAW_AUDIO_FILE
+    from importlib.util import find_spec
+    if find_spec("demucs") is None:
+        raise RuntimeError("Vocal separation is not installed. Turn it off in settings or install Demucs separately.")
+    from core.asr_backend.demucs_vl import demucs_audio
+    demucs_audio()
+    return normalize_audio_volume(_VOCAL_AUDIO_FILE, _VOCAL_AUDIO_FILE, format="mp3")
+
+@check_file_exists(_2_CLEANED_CHUNKS)
+def transcribe():
+    runtime = load_key("whisper.runtime")
+    if runtime not in ("local", "elevenlabs", "mai"):
+        raise ValueError("Select local, elevenlabs or mai for whisper.runtime. The 302.ai WhisperX cloud service has been retired.")
+    if runtime == "local" and local_backend(load_key("whisper")) == "whisperx":
+        from importlib.util import find_spec
+        if find_spec("whisperx") is None:
+            raise RuntimeError(WHISPERX_NOT_INSTALLED)
+    if runtime == "mai":
+        from core.asr_backend.mai_asr import configured_credentials
+        configured_credentials()
+    # 1. prepare audio
+    media_file, media_type = find_media_file()
+    whisper = dict(load_key("whisper"))
+    demucs = load_key("demucs")
+    if runtime == "local":
+        whisper["backend"] = local_backend(whisper)
+        if whisper["backend"] == "qwen":
+            from core.asr_backend import qwen_asr_local
+            whisper["qwen_model"] = qwen_asr_local.model_size(whisper.get("qwen_model"))
+            whisper["qwen_engine"] = qwen_asr_local.resolve_engine(whisper.get("qwen_engine"))
+    key = cache.cache_key(media_file, whisper, demucs) if whisper.get("cache", True) else None
+    cached = cache.read_result(key, "complete") if key else None
+    vocal_audio = prepare_audio(media_file, media_type, demucs)
 
     # Downstream alignment/dubbing still needs the prepared audio on a cache hit.
     if cached:
@@ -37,20 +69,27 @@ def transcribe():
         return
 
     # 3. Extract audio
-    segments = split_audio(_RAW_AUDIO_FILE)
+    if runtime == "mai" and str(whisper.get("mai_provider", "azure")).lower() == "openrouter":
+        # OpenRouter's upstream has a roughly 60-second processing timeout.
+        segments = split_audio(_RAW_AUDIO_FILE, target_len=120, win=15)
+    else:
+        segments = split_audio(_RAW_AUDIO_FILE)
     
     # 4. Transcribe audio by clips
     all_results = []
     language = None
-    if runtime == "local":
+    if runtime == "local" and whisper["backend"] == "qwen":
+        from core.asr_backend.qwen_asr_local import transcribe_audio as ts
+        rprint(f"[cyan]🎤 Transcribing audio with local Qwen3-ASR {whisper['qwen_model']} + ForcedAligner...[/cyan]")
+    elif runtime == "local":
         from core.asr_backend.whisperX_local import transcribe_audio as ts
-        rprint("[cyan]🎤 Transcribing audio with local model...[/cyan]")
+        rprint("[cyan]🎤 Transcribing audio with local WhisperX...[/cyan]")
     elif runtime == "elevenlabs":
         from core.asr_backend.elevenlabs_asr import transcribe_audio_elevenlabs as ts
         rprint("[cyan]🎤 Transcribing audio with ElevenLabs API...[/cyan]")
-    elif runtime == "assemblyai":
-        from core.asr_backend.assemblyai_openrouter import transcribe_audio_assemblyai as ts
-        rprint("[cyan]🎤 Transcribing audio with AssemblyAI Universal-3.5 Pro via OpenRouter...[/cyan]")
+    elif runtime == "mai":
+        from core.asr_backend.mai_asr import transcribe_audio_mai as ts, selected_provider
+        rprint(f"[cyan]🎤 Transcribing audio with MAI-Transcribe-2 via {selected_provider()}...[/cyan]")
     else:
         raise ValueError(f"Unsupported ASR runtime: {runtime}")
 
@@ -79,6 +118,10 @@ def transcribe():
     # 6. Process df
     df = process_transcription(combined_result)
     check_cancel()
+    if df.empty:
+        # Silence (or a wrong recognition language) yields no words; later steps need at least one.
+        raise ValueError("No speech was recognized in the audio. Check the source audio, "
+                         "or set the recognition language explicitly and retry.")
     save_results(df)
     if key:
         cache.write_result(key, "complete", combined_result, language)

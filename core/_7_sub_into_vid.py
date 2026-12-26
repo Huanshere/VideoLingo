@@ -2,31 +2,8 @@ import os, subprocess, time
 from core._1_ytdlp import find_video_files
 import cv2
 import numpy as np
-import platform
 from core.utils import *
-
-SRC_FONT_SIZE = 15
-TRANS_FONT_SIZE = 17
-FONT_NAME = 'Arial'
-TRANS_FONT_NAME = 'Arial'
-
-# Linux need to install google noto fonts: apt-get install fonts-noto
-if platform.system() == 'Linux':
-    FONT_NAME = 'NotoSansCJK-Regular'
-    TRANS_FONT_NAME = 'NotoSansCJK-Regular'
-# Mac OS has different font names
-elif platform.system() == 'Darwin':
-    FONT_NAME = 'Arial Unicode MS'
-    TRANS_FONT_NAME = 'Arial Unicode MS'
-
-SRC_FONT_COLOR = '&HFFFFFF'
-SRC_OUTLINE_COLOR = '&H000000'
-SRC_OUTLINE_WIDTH = 1
-SRC_SHADOW_COLOR = '&H80000000'
-TRANS_FONT_COLOR = '&H00FFFF'
-TRANS_OUTLINE_COLOR = '&H000000'
-TRANS_OUTLINE_WIDTH = 1 
-TRANS_BACK_COLOR = '&H33000000'
+from core.utils.subtitle_style import get_subtitle_filter_candidates
 
 OUTPUT_DIR = "output"
 OUTPUT_VIDEO = f"{OUTPUT_DIR}/output_sub.mp4"
@@ -72,41 +49,47 @@ def merge_subtitles_to_video():
     TARGET_HEIGHT = int(video.get(cv2.CAP_PROP_FRAME_HEIGHT))
     video.release()
     rprint(f"[bold green]Video resolution: {TARGET_WIDTH}x{TARGET_HEIGHT}[/bold green]")
-    ffmpeg_cmd = [
-        'ffmpeg', '-i', video_file,
-        '-vf', (
-            f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=decrease,"
-            f"pad={TARGET_WIDTH}:{TARGET_HEIGHT}:(ow-iw)/2:(oh-ih)/2,"
-            f"subtitles={SRC_SRT}:force_style='FontSize={SRC_FONT_SIZE},FontName={FONT_NAME}," 
-            f"PrimaryColour={SRC_FONT_COLOR},OutlineColour={SRC_OUTLINE_COLOR},OutlineWidth={SRC_OUTLINE_WIDTH},"
-            f"ShadowColour={SRC_SHADOW_COLOR},BorderStyle=1',"
-            f"subtitles={TRANS_SRT}:force_style='FontSize={TRANS_FONT_SIZE},FontName={TRANS_FONT_NAME},"
-            f"PrimaryColour={TRANS_FONT_COLOR},OutlineColour={TRANS_OUTLINE_COLOR},OutlineWidth={TRANS_OUTLINE_WIDTH},"
-            f"BackColour={TRANS_BACK_COLOR},Alignment=2,MarginV=27,BorderStyle=4'"
-        ).encode('utf-8'),
-    ]
-
     ffmpeg_gpu = load_key("ffmpeg_gpu")
     if ffmpeg_gpu:
         rprint("[bold green]will use GPU acceleration.[/bold green]")
-        ffmpeg_cmd.extend(['-c:v', 'h264_nvenc'])
-    ffmpeg_cmd.extend(['-y', OUTPUT_VIDEO])
 
-    rprint("🎬 Start merging subtitles to video...")
-    start_time = time.time()
-    process = subprocess.Popen(ffmpeg_cmd)
+    # The built-in typesetting first; the plain subtitles filter if this ffmpeg can not burn it
+    subtitle_filters = get_subtitle_filter_candidates('subtitle', SRC_SRT, TRANS_SRT, TARGET_WIDTH, TARGET_HEIGHT)
+    for attempt, subtitle_filter in enumerate(subtitle_filters):
+        ffmpeg_cmd = [
+            'ffmpeg', '-i', video_file,
+            '-vf', (
+                f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=decrease,"
+                f"pad={TARGET_WIDTH}:{TARGET_HEIGHT}:(ow-iw)/2:(oh-ih)/2,"
+                f"{subtitle_filter}"
+            ).encode('utf-8'),
+        ]
+        if ffmpeg_gpu:
+            ffmpeg_cmd.extend(['-c:v', 'h264_nvenc'])
+        ffmpeg_cmd.extend(['-y', OUTPUT_VIDEO])
 
-    try:
-        process.wait()
-        if process.returncode == 0:
-            rprint(f"\n✅ Done! Time taken: {time.time() - start_time:.2f} seconds")
-        else:
+        rprint("🎬 Start merging subtitles to video...")
+        start_time = time.time()
+        process = subprocess.Popen(ffmpeg_cmd)
+
+        try:
+            process.wait()
+            if process.returncode == 0:
+                rprint(f"\n✅ Done! Time taken: {time.time() - start_time:.2f} seconds")
+                return
             raise subprocess.CalledProcessError(process.returncode, ffmpeg_cmd)
-    except Exception as e:
-        rprint(f"\n❌ Error occurred: {e}")
-        if process.poll() is None:
-            process.kill()
-        raise
+        except subprocess.CalledProcessError as e:
+            check_cancel()
+            if attempt + 1 < len(subtitle_filters):
+                rprint("[yellow]⚠️ Burning the typeset subtitles failed, trying the plain subtitles filter...[/yellow]")
+                continue
+            rprint(f"\n❌ Error occurred: {e}")
+            raise
+        except BaseException as e:
+            rprint(f"\n❌ Error occurred: {e}")
+            if process.poll() is None:
+                process.kill()
+            raise
 
 if __name__ == "__main__":
     merge_subtitles_to_video()

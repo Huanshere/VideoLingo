@@ -10,7 +10,11 @@ from importlib.metadata import version, PackageNotFoundError
 from core.utils import check_cancel
 
 CACHE_DIR = Path(".cache/asr")
-SCHEMA = 1  # Bump when preprocessing, model options or result interpretation changes.
+# Bump when preprocessing, model options or result interpretation changes.
+# 2: Demucs stems are decoded/encoded with FFmpeg and no longer start ~60 ms late.
+# 3: Qwen alignment preserves original Unicode characters after token normalization.
+# 4: Qwen windows exclude non-speech edges before transcription and alignment.
+SCHEMA = 4
 
 
 def cache_key(media_file, whisper, demucs):
@@ -19,20 +23,41 @@ def cache_key(media_file, whisper, demucs):
         for block in iter(lambda: source.read(1024 * 1024), b""):
             check_cancel()
             digest.update(block)
+    if whisper["runtime"] == "mai":
+        from core.asr_backend.mai_asr import CACHE_IDENTITY, OPENROUTER_CACHE_IDENTITY
+        # Credentials, Azure region, and local model packages do not change
+        # MAI's output. Provider API/response contracts have separate identities.
+        provider = str(whisper.get("mai_provider", "azure") or "azure").lower()
+        if provider not in ("azure", "openrouter"):
+            raise ValueError("whisper.mai_provider must be 'azure' or 'openrouter'")
+        identity = {
+            "schema": SCHEMA, "media_md5": digest.hexdigest(),
+            "runtime": "mai", "mai": (CACHE_IDENTITY if provider == "azure"
+                                        else OPENROUTER_CACHE_IDENTITY),
+            "language": whisper["language"], "demucs": bool(demucs),
+        }
+        return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     packages = {}
-    for name in ("whisperx", "faster-whisper", "demucs"):
+    for name in ("whisperx", "faster-whisper", "qwen-asr", "mlx-audio", "transformers", "demucs", "silero-vad"):
         try:
             packages[name] = version(name)
         except PackageNotFoundError:
             packages[name] = None
     # Deliberately exclude credentials, filenames and translation/TTS settings.
+    # turbo loops under WhisperX, so that path shares the large-v3 cache entry.
+    # Qwen ignores whisper.model and must not collapse on the same string.
     model = whisper["model"]
-    if whisper.get("runtime") == "assemblyai":
-        model = whisper.get("assemblyai_model") or "assemblyai/universal-3-5-pro"
+    backend = whisper.get("backend")
+    if (whisper["runtime"] == "local" and str(backend).lower() == "whisperx"
+            and "turbo" in str(model).lower()):
+        model = "large-v3"
     identity = {
         "schema": SCHEMA, "media_md5": digest.hexdigest(), "packages": packages,
         "runtime": whisper["runtime"], "model": model,
         "language": whisper["language"], "demucs": bool(demucs),
+        # Local backend + Qwen size/engine so WhisperX and Qwen results never collide.
+        "backend": backend, "qwen_model": whisper.get("qwen_model"),
+        "qwen_engine": whisper.get("qwen_engine"),
     }
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
