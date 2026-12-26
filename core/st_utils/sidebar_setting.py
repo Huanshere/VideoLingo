@@ -274,13 +274,6 @@ def page_setting():
             fonada_key = st.text_input(t("FonadaLabs API key"), value=stored_key, type="password")
             if fonada_key != stored_key:
                 update_key("whisper.fonada_api_key", fonada_key.strip(), add_missing=True)
-            stored_speakers = int(load_key_or("whisper.fonada_num_speakers", 0) or 0)
-            speakers = st.number_input(
-                t("Number of speakers"), min_value=0, max_value=20, value=stored_speakers,
-                help=t("0 detects the number of speakers automatically."),
-            )
-            if int(speakers) != stored_speakers:
-                update_key("whisper.fonada_num_speakers", int(speakers), add_missing=True)
             if load_key("whisper.language") == "auto":
                 st.warning(t("FonadaLabs needs an explicit recognition language. Choose one above."))
             st.caption(t("Audio is sent to FonadaLabs and may incur charges. Subtitles are timed per spoken phrase, not per word."))

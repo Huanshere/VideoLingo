@@ -1,11 +1,10 @@
-"""FonadaLabs Kapture V3 cloud ASR with utterance-level timing and speaker labels.
+"""FonadaLabs Kapture V3 cloud ASR with utterance-level timing.
 
 Kapture V3 returns text without word timestamps. To keep subtitle timing genuine,
 the audio is cut at pauses into short speech utterances (Silero VAD, already used
 by the local backend) and each utterance is transcribed by its own request. Every
 word of an utterance carries that utterance's measured span; no word timing is
-interpolated. Speakers are assigned with SpeechBrain ECAPA embeddings clustered
-across the whole recording.
+interpolated.
 """
 
 import hashlib
@@ -43,6 +42,11 @@ MAX_UTTERANCE_SECONDS = 10.0
 JOIN_GAP_SECONDS = 0.5
 EDGE_PADDING_SECONDS = 0.15
 MIN_UTTERANCE_SECONDS = 0.25
+# A very short phrase surrounded by silence makes Kapture invent whole sentences, so it is
+# sent together with its nearest neighbour.
+SHORT_UTTERANCE_SECONDS = 2.5
+SHORT_JOIN_GAP_SECONDS = 1.5
+MAX_JOINED_SECONDS = 14.0
 
 # Batching. Fonada cuts every upload itself into 20-28 s chunks, searching 20-28 s after
 # each chunk start for silence and cutting in its middle (common/audio_chunker.py,
@@ -65,20 +69,6 @@ MAX_RETRY_AFTER_SECONDS = 120
 # whisper.fonada_requests_per_minute overrides it for plans with a higher limit.
 DEFAULT_REQUESTS_PER_MINUTE = 10
 RATE_LIMIT_WAITS = 5
-
-# Speakers: adjacent regions are joined only when they sound like the same speaker.
-SAME_SPEAKER_SIMILARITY = 0.55
-CHANGE_WINDOW_SECONDS = 1.5
-# Window similarity below which the voice changed (lower = fewer false cuts in one voice).
-CHANGE_SIMILARITY = 0.25
-CHANGE_HOP_SECONDS = 0.5
-CLUSTER_DISTANCE = 0.65
-# Embeddings of shorter utterances are too noisy to found a speaker; they join the nearest one.
-RELIABLE_SECONDS = 1.5
-# A detected speaker needs this much speech, absolute and as a share of all speech.
-MIN_SPEAKER_SECONDS = 8.0
-MIN_SPEAKER_SHARE = 0.02
-EMBEDDING_MODEL = "speechbrain/spkrec-ecapa-voxceleb"
 
 CHECKPOINT_DIR = Path(".cache/asr/fonada")
 
@@ -180,20 +170,18 @@ def speech_regions(audio):
     return [(r["start"], r["end"]) for r in regions]
 
 
-def plan_utterances(regions, total, same_speaker=None, sr=SAMPLE_RATE):
+def plan_utterances(regions, total, sr=SAMPLE_RATE):
     """Join speech regions into utterances [(start, end)] in samples.
 
     Neighbouring regions are joined across pauses shorter than JOIN_GAP_SECONDS while
-    the result stays within TARGET_UTTERANCE_SECONDS and, when `same_speaker(i)` is
-    given, region i and i+1 sound like one speaker. Edges get a little padding that
+    the result stays within TARGET_UTTERANCE_SECONDS. Edges get a little padding that
     never crosses into a neighbour, so soft word onsets are kept.
     """
     groups = []
     for i, (a, b) in enumerate(regions):
         if groups:
             ga, gb = groups[-1]
-            joinable = ((a - gb) < JOIN_GAP_SECONDS * sr and (b - ga) <= TARGET_UTTERANCE_SECONDS * sr
-                        and (same_speaker is None or same_speaker(i - 1)))
+            joinable = ((a - gb) < JOIN_GAP_SECONDS * sr and (b - ga) <= TARGET_UTTERANCE_SECONDS * sr)
             if joinable:
                 groups[-1] = (ga, b)
                 continue
@@ -209,138 +197,22 @@ def plan_utterances(regions, total, same_speaker=None, sr=SAMPLE_RATE):
     return planned
 
 
-# ------------------------------------------------------------------
-# Speakers
-# ------------------------------------------------------------------
-
-_encoder = None
-
-
-def speaker_encoder():
-    global _encoder
-    if _encoder is None:
-        import torch
-        from speechbrain.inference.speaker import EncoderClassifier
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        savedir = Path(load_key_or("model_dir", "_model_cache")) / "spkrec-ecapa-voxceleb"
-        _encoder = EncoderClassifier.from_hparams(
-            source=EMBEDDING_MODEL, savedir=str(savedir), run_opts={"device": device})
-    return _encoder
-
-
-def embed(audio, spans):
-    """Unit-length ECAPA embedding per span."""
-    import torch
-    encoder = speaker_encoder()
-    out = []
-    with torch.no_grad():
-        for a, b in spans:
-            check_cancel()
-            clip = torch.from_numpy(audio[a:b]).unsqueeze(0)
-            vector = encoder.encode_batch(clip).squeeze().cpu().numpy().astype(np.float64)
-            out.append(vector / (np.linalg.norm(vector) or 1.0))
-    return out
-
-
-def window_embeddings(audio, starts, length):
-    """Unit embeddings of equal-length windows, batched."""
-    import torch
-    encoder = speaker_encoder()
-    out = []
-    with torch.no_grad():
-        for i in range(0, len(starts), 64):
-            check_cancel()
-            batch = torch.from_numpy(np.stack([audio[s:s + length] for s in starts[i:i + 64]]))
-            vectors = encoder.encode_batch(batch).squeeze(1).cpu().numpy().astype(np.float64)
-            out.extend(vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-9))
-    return out
-
-
-def split_speaker_changes(audio, regions, sr=SAMPLE_RATE):
-    """Cut speech regions where the voice changes without a pause.
-
-    Windows of CHANGE_WINDOW_SECONDS slide through each long region; where neighbouring
-    windows sound like different speakers, the region is cut at the quietest 20 ms
-    near the change so that no request mixes two speakers.
-    """
-    window, hop = int(CHANGE_WINDOW_SECONDS * sr), int(CHANGE_HOP_SECONDS * sr)
-    jobs = [(r, list(range(r[0], r[1] - window + 1, hop))) for r in regions if r[1] - r[0] >= 2 * window]
-    starts = [s for _, ss in jobs for s in ss]
-    vectors = iter(window_embeddings(audio, starts, window) if starts else [])
-    cuts = {}
-    for region, ss in jobs:
-        vs = [next(vectors) for _ in ss]
-        points = []
-        for k in range(1, len(vs)):
-            # Compare windows that do not overlap, so a change shows as a dip.
-            j = k + int(np.ceil(window / hop)) - 1
-            if j < len(vs) and float(vs[k - 1] @ vs[j]) < CHANGE_SIMILARITY:
-                centre = (ss[k - 1] + window + ss[j]) // 2
-                if not points or centre - points[-1] >= window:
-                    points.append(centre)
-        cuts[region] = [quietest(audio, p, int(0.5 * sr), sr) for p in points]
-    out = []
-    for a, b in regions:
-        edges = [a, *[c for c in cuts.get((a, b), []) if a + sr // 2 < c < b - sr // 2], b]
-        out.extend(zip(edges, edges[1:]))
-    return out
-
-
-def quietest(audio, centre, reach, sr=SAMPLE_RATE):
-    frame = sr // 50
-    lo, hi = max(0, centre - reach), min(len(audio), centre + reach)
-    if hi - lo < frame:
-        return centre
-    energy = [float(np.mean(audio[s:s + frame] ** 2)) for s in range(lo, hi - frame + 1, frame)]
-    return lo + int(np.argmin(energy)) * frame + frame // 2
-
-
-def cluster_speakers(embeddings, durations=None, num_speakers=None):
-    """Global speaker labels for unit embeddings.
-
-    Only utterances long enough for a reliable embedding form clusters (agglomerative,
-    cosine, average linkage). Clusters holding too little speech to be a real speaker
-    are absorbed, then every utterance takes the nearest remaining speaker centroid.
-    """
-    if not embeddings:
-        return []
-    X = np.vstack(embeddings)
-    durations = np.ones(len(X)) * RELIABLE_SECONDS if durations is None else np.asarray(durations, float)
-    reliable = np.flatnonzero(durations >= RELIABLE_SECONDS)
-    if len(reliable) < 2:
-        reliable = np.argsort(-durations)[:max(1, min(len(X), 2))]
-    if len(reliable) == 1:
-        return [0] * len(X)
-    from sklearn.cluster import AgglomerativeClustering
-    if num_speakers:
-        model = AgglomerativeClustering(n_clusters=min(int(num_speakers), len(reliable)),
-                                        metric="cosine", linkage="average")
-    else:
-        model = AgglomerativeClustering(n_clusters=None, distance_threshold=CLUSTER_DISTANCE,
-                                        metric="cosine", linkage="average")
-    seed = model.fit_predict(X[reliable])
-    speech = {c: durations[reliable][seed == c].sum() for c in set(seed)}
-    keep = [c for c in speech if num_speakers or speech[c] >= max(MIN_SPEAKER_SECONDS,
-                                                                    MIN_SPEAKER_SHARE * sum(speech.values()))]
-    keep = keep or [max(speech, key=speech.get)]
-    centroids = np.vstack([X[reliable][seed == c].mean(axis=0) for c in keep])
-    centroids /= np.linalg.norm(centroids, axis=1, keepdims=True)
-    labels = (X @ centroids.T).argmax(axis=1)
-    # Number speakers in order of first appearance.
-    order = {}
-    return [order.setdefault(label, len(order)) for label in labels]
-
-
-def assign_speakers(segments, num_speakers=None):
-    """Label segments carrying `speaker_embedding` with SPEAKER_nn; drops the embeddings."""
-    indexed = [(i, s.pop("speaker_embedding")) for i, s in enumerate(segments) if s.get("speaker_embedding")]
-    durations = [segments[i]["end"] - segments[i]["start"] for i, _ in indexed]
-    labels = cluster_speakers([np.asarray(e) for _, e in indexed], durations, num_speakers)
-    for (i, _), label in zip(indexed, labels):
-        segments[i]["speaker_id"] = f"SPEAKER_{label:02d}"
-    for segment in segments:
-        segment.pop("speaker_embedding", None)
-    return segments
+def join_short_utterances(utterances, sr=SAMPLE_RATE):
+    """Join each utterance shorter than SHORT_UTTERANCE_SECONDS to its nearest neighbour."""
+    spans, i = list(utterances), 0
+    while i < len(spans):
+        if spans[i][1] - spans[i][0] < SHORT_UTTERANCE_SECONDS * sr:
+            pairs = [(spans[j + 1][0] - spans[j][1], j) for j in (i - 1, i)
+                     if 0 <= j < len(spans) - 1
+                     and spans[j + 1][0] - spans[j][1] < SHORT_JOIN_GAP_SECONDS * sr
+                     and spans[j + 1][1] - spans[j][0] <= MAX_JOINED_SECONDS * sr]
+            if pairs:
+                j = min(pairs)[1]
+                spans[j:j + 2] = [(spans[j][0], spans[j + 1][1])]
+                i = j
+                continue
+        i += 1
+    return spans
 
 
 # ------------------------------------------------------------------
@@ -532,12 +404,9 @@ def transcribe_audio_fonada(raw_audio_path, vocal_audio_path, start=None, end=No
     audio = load_audio(vocal_audio_path, start, end)
     check_cancel()
 
-    regions = split_speaker_changes(audio, speech_regions(audio))
-    region_embeddings = embed(audio, regions) if len(regions) > 1 else []
-    same = (lambda i: float(region_embeddings[i] @ region_embeddings[i + 1]) >= SAME_SPEAKER_SIMILARITY) \
-        if region_embeddings else None
-    utterances = plan_utterances(regions, len(audio), same)
-    rprint(f"[cyan]FonadaLabs: {len(regions)} speech regions -> {len(utterances)} utterance requests "
+    regions = speech_regions(audio)
+    utterances = join_short_utterances(plan_utterances(regions, len(audio)))
+    rprint(f"[cyan]FonadaLabs: {len(regions)} speech regions -> {len(utterances)} phrases "
            f"for {start:.1f}-{end:.1f}s[/cyan]")
 
     use_cache = bool(load_key_or("whisper.cache", True))
@@ -572,12 +441,8 @@ def transcribe_audio_fonada(raw_audio_path, vocal_audio_path, start=None, end=No
                 tmp.replace(path)
 
     kept = [(span, text) for span, text in zip(utterances, texts) if text]
-    vectors = embed(audio, [span for span, _ in kept])
-    segments = []
-    for ((a, b), text), vector in zip(kept, vectors):
-        segment = utterance_segment(text, round(start + a / SAMPLE_RATE, 3), round(start + b / SAMPLE_RATE, 3))
-        segment["speaker_embedding"] = [round(float(v), 6) for v in vector]
-        segments.append(segment)
+    segments = [utterance_segment(text, round(start + a / SAMPLE_RATE, 3), round(start + b / SAMPLE_RATE, 3))
+                for (a, b), text in kept]
     rprint(f"[green]✓ FonadaLabs transcribed {len(kept)}/{len(utterances)} utterances "
            f"in {time.time() - started:.1f}s[/green]")
     return {"segments": segments, "language": language}

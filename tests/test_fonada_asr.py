@@ -1,4 +1,4 @@
-"""Contracts at the FonadaLabs transport, timing and speaker boundaries."""
+"""Contracts at the FonadaLabs transport, and timing boundaries."""
 
 import tempfile
 import unittest
@@ -63,11 +63,15 @@ class UtterancePlanTests(unittest.TestCase):
         self.assertEqual(len(planned), 2)
         self.assertLessEqual(planned[0][1], planned[1][0])
 
-    def test_long_pause_or_speaker_change_starts_a_new_utterance(self):
-        regions = seconds((0, 1), (2, 3), (3.1, 4))
-        self.assertEqual(len(fonada_asr.plan_utterances(regions, 5 * SR)), 2)
-        planned = fonada_asr.plan_utterances(regions, 5 * SR, same_speaker=lambda i: i != 1)
-        self.assertEqual(len(planned), 3)
+    def test_a_long_pause_starts_a_new_utterance(self):
+        self.assertEqual(len(fonada_asr.plan_utterances(seconds((0, 1), (2, 3)), 5 * SR)), 2)
+
+    def test_short_phrases_join_their_nearest_neighbour(self):
+        # Sent alone between silence, a one-word phrase came back as invented sentences.
+        joined = fonada_asr.join_short_utterances(seconds((0, 4), (5, 5.5), (5.7, 9), (20, 21)))
+        self.assertEqual(joined, seconds((0, 4), (5, 9), (20, 21)))  # nothing close enough to the last one
+        self.assertEqual(fonada_asr.join_short_utterances(seconds((0, 13), (13.2, 15))), seconds((0, 13), (13.2, 15)))
+        self.assertEqual(fonada_asr.join_short_utterances([]), [])
 
     def test_padding_stays_inside_audio_and_never_overlaps(self):
         planned = fonada_asr.plan_utterances(seconds((0.05, 1), (1.6, 2.98)), 3 * SR)
@@ -216,62 +220,24 @@ class TimingTests(unittest.TestCase):
     def test_lines_sharing_an_utterance_become_one_cue(self):
         df = pd.DataFrame({"Source": ["one", "two", "three"], "Translation": ["1", "2", "3"],
                            "timestamp": [(0.0, 4.0), (0.0, 4.0), (5.0, 6.0)]})
-        merged = merge_shared_spans(df)
+        words = pd.DataFrame({"start": [0.0] * 3 + [5.0], "end": [4.0] * 3 + [6.0]})
+        merged = merge_shared_spans(df, words)
         self.assertEqual(merged["Source"].tolist(), ["one two", "three"])
         self.assertEqual(merged["Translation"].tolist(), ["1 2", "3"])
         self.assertEqual(merged["timestamp"].tolist(), [(0.0, 4.0), (5.0, 6.0)])
 
     def test_word_timed_lines_are_untouched(self):
-        df = pd.DataFrame({"Source": ["a", "b"], "timestamp": [(0.0, 1.0), (1.0, 2.0)]})
-        self.assertEqual(merge_shared_spans(df).to_dict("records"), df.to_dict("records"))
-
-
-class SpeakerTests(unittest.TestCase):
-    def test_clusters_are_numbered_by_first_appearance(self):
-        a, b = np.array([1.0, 0.0]), np.array([0.0, 1.0])
-        self.assertEqual(fonada_asr.cluster_speakers([b, a, b, a], [10] * 4), [0, 1, 0, 1])
-        self.assertEqual(fonada_asr.cluster_speakers([a, a * 0.99 + b * 0.01], [10, 10]), [0, 0])
-        self.assertEqual(fonada_asr.cluster_speakers([a, b, a], [10] * 3, num_speakers=1), [0, 0, 0])
-
-    def test_short_or_rare_voices_do_not_become_speakers(self):
-        a, b, c = np.eye(3)
-        # c only appears in short clips; b holds 3 s of 200 s of speech: both join a.
-        labels = fonada_asr.cluster_speakers([a, a, b, c, c], [100, 97, 3, 1, 1])
-        self.assertEqual(labels, [0, 0, 0, 0, 0])
-        # A short clip still joins the nearest real speaker.
-        near_b = b * 0.9 + a * 0.1
-        labels = fonada_asr.cluster_speakers([a, b, near_b / np.linalg.norm(near_b)], [50, 50, 1])
-        self.assertEqual(labels, [0, 1, 1])
-
-    def test_a_voice_change_without_a_pause_cuts_the_region(self):
-        a, b = np.array([1.0, 0.0]), np.array([0.0, 1.0])
-        audio = np.ones(10 * SR, dtype=np.float32)
-        audio[int(5.9 * SR):int(5.92 * SR)] = 0  # quietest frame near the change
-        def windows(_audio, starts, length):
-            return [a if s + length / 2 < 6 * SR else b for s in starts]
-        with patch.object(fonada_asr, "window_embeddings", side_effect=windows):
-            regions = fonada_asr.split_speaker_changes(audio, [(0, 10 * SR)])
-        self.assertEqual(len(regions), 2)
-        self.assertAlmostEqual(regions[0][1] / SR, 5.91, places=2)
-        self.assertEqual((regions[0][0], regions[1][1]), (0, 10 * SR))
-        with patch.object(fonada_asr, "window_embeddings", side_effect=lambda _a, st, _l: [a] * len(st)):
-            self.assertEqual(fonada_asr.split_speaker_changes(audio, [(0, 10 * SR)]), [(0, 10 * SR)])
-
-    def test_labels_replace_embeddings(self):
-        segments = [{"text": "x", "start": 0, "end": 20, "speaker_embedding": [1.0, 0.0]},
-                    {"text": "y", "start": 20, "end": 40, "speaker_embedding": [0.0, 1.0]},
-                    {"text": "z", "start": 40, "end": 41}]
-        labelled = fonada_asr.assign_speakers(segments)
-        self.assertEqual([s.get("speaker_id") for s in labelled], ["SPEAKER_00", "SPEAKER_01", None])
-        self.assertTrue(all("speaker_embedding" not in s for s in labelled))
+        df = pd.DataFrame({"Source": ["a b", "c d"], "timestamp": [(0.0, 2.01), (2.0, 4.0)]})
+        words = pd.DataFrame({"start": [0.0, 1.0, 2.0, 3.0], "end": [1.0, 2.01, 3.0, 4.0]})
+        self.assertEqual(merge_shared_spans(df, words).to_dict("records"), df.to_dict("records"))
 
 
 class PipelineTests(unittest.TestCase):
-    def test_fonada_runtime_reaches_the_shared_word_table_with_speakers(self):
+    def test_fonada_runtime_reaches_the_shared_word_table(self):
         whisper = {"runtime": "fonada", "language": "hi", "model": "large-v3", "cache": False}
         config = {"whisper.runtime": "fonada", "whisper": whisper, "demucs": False}
-        part = lambda start, vector: {"language": "hi", "segments": [
-            {**fonada_asr.utterance_segment("नमस्ते दोस्तों", start, start + 2), "speaker_embedding": vector}]}
+        part = lambda start: {"language": "hi", "segments": [
+            fonada_asr.utterance_segment("नमस्ते दोस्तों", start, start + 2)]}
         with patch.object(asr, "load_key", side_effect=config.__getitem__), patch.object(
             asr, "find_media_file", return_value=("input.wav", "audio")
         ), patch.object(asr, "prepare_audio_for_asr"), patch.object(
@@ -279,22 +245,19 @@ class PipelineTests(unittest.TestCase):
         ), patch.object(asr, "check_cancel"), patch.object(asr, "save_results") as save, patch.object(
             asr, "update_key"
         ), patch.object(fonada_asr, "configured_credentials", return_value=("k", "hi")), patch.object(
-            fonada_asr, "transcribe_audio_fonada", side_effect=[part(10, [1, 0]), part(1810, [1, 0])]
+            fonada_asr, "transcribe_audio_fonada", side_effect=[part(10), part(1810)]
         ):
             asr.transcribe.__wrapped__()
         table = save.call_args.args[0]
         self.assertEqual(table["start"].tolist(), [10, 10, 1810, 1810])
-        # One speaker across both 30-minute clips: labels are clustered globally.
-        self.assertEqual(set(table["speaker_id"]), {"SPEAKER_00"})
 
-    def test_cache_identity_ignores_the_key_and_tracks_speakers(self):
+    def test_cache_identity_ignores_the_key(self):
         with tempfile.NamedTemporaryFile(delete=False) as media:
             media.write(b"media")
         self.addCleanup(Path(media.name).unlink)
         base = {"runtime": "fonada", "language": "hi", "model": "large-v3", "fonada_api_key": "a"}
         key = cache.cache_key(media.name, base, False)
         self.assertEqual(key, cache.cache_key(media.name, {**base, "fonada_api_key": "b"}, False))
-        self.assertNotEqual(key, cache.cache_key(media.name, {**base, "fonada_num_speakers": 2}, False))
         self.assertNotEqual(key, cache.cache_key(media.name, {**base, "language": "ta"}, False))
         self.assertNotEqual(key, cache.cache_key(media.name, {**base, "runtime": "mai"}, False))
 

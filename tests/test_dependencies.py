@@ -687,7 +687,6 @@ def test_fonada_sidebar_offers_indian_languages_and_saves_the_key(monkeypatch, t
     config = tmp_path / 'config.yaml'
     data = config_utils.yaml.load((ROOT / 'config.yaml').read_text(encoding='utf-8'))
     data['whisper'].pop('fonada_api_key', None)
-    data['whisper'].pop('fonada_num_speakers', None)
     with config.open('w', encoding='utf-8') as output:
         config_utils.yaml.dump(data, output)
     monkeypatch.setattr(config_utils, 'CONFIG_PATH', str(config))

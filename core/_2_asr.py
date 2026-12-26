@@ -120,11 +120,6 @@ def transcribe():
     combined_result = {'segments': []}
     for result in all_results:
         combined_result['segments'].extend(result['segments'])
-    if runtime == "fonada":
-        # Speakers are clustered over the whole recording so labels agree across clips.
-        from core.asr_backend.fonada_asr import assign_speakers
-        segments = [dict(segment) for segment in combined_result['segments']]
-        combined_result['segments'] = assign_speakers(segments, whisper.get("fonada_num_speakers") or None)
     
     # 6. Process df
     df = process_transcription(combined_result)
