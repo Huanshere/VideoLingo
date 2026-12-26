@@ -73,7 +73,7 @@ if defined CHECK_ONLY (
 echo %C_YELLOW%First run: installing VideoLingo. This needs an internet connection...%C_RESET%
 where uv >nul 2>nul
 if errorlevel 1 goto install_failed
-uv run --no-project --python 3.12 setup_env.py --yes
+uv run --no-project --python 3.12 setup_env.py --yes --ask-whisperx
 if errorlevel 1 goto install_failed
 if not exist ".venv\Scripts\python.exe" goto install_failed
 set "VENV_LABEL=project .venv"

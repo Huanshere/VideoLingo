@@ -117,6 +117,34 @@ def _search_models(search_term, **kwargs):
     return matched
 
 
+def whisperx_model_settings():
+    """Model of the WhisperX backend; the button looks up the current list on Hugging Face."""
+    from core.asr_backend.whisper_models import fetch_models, model_options
+
+    language = load_key("whisper.language")
+    if language == "zh":
+        st.caption(t("Chinese always uses the Belle Whisper model."))
+        return
+    configured = str(load_key_or("whisper.model", "large-v3") or "large-v3")
+    options = model_options(configured, language, st.session_state.get("whisperx_models", ()))
+    model = st.selectbox(
+        t("WhisperX model"), options=options, index=options.index(configured),
+        help=t("large-v3 is the most accurate choice for most videos. A new model downloads on first use."),
+    )
+    if model != configured:
+        update_key("whisper.model", model, add_missing=True)
+        st.rerun()
+    if st.button(t("Check for new models"), key="whisperx_check_models"):
+        try:
+            st.session_state["whisperx_models"] = fetch_models()
+        except Exception as e:
+            st.error(t("Could not get the model list from Hugging Face: {error}").replace("{error}", str(e)))
+        else:
+            st.rerun()
+    if "whisperx_models" in st.session_state:
+        st.caption(t("Models available: {count}").replace("{count}", str(len(options))))
+
+
 def page_setting():
     # Widen the sidebar slightly to accommodate the model searchbox
     st.markdown(
@@ -251,14 +279,16 @@ def page_setting():
                 index=backends.index(configured_backend) if configured_backend in backends else 0,
                 format_func=lambda x: {
                     "qwen": t("Qwen3-ASR + ForcedAligner (default)"),
-                    "whisperx": t("WhisperX (manual install)"),
+                    "whisperx": t("WhisperX (optional)"),
                 }[x],
             )
             if backend != configured_backend:
                 update_key("whisper.backend", backend, add_missing=True)
                 st.rerun()
             if backend == "whisperx" and importlib.util.find_spec("whisperx") is None:
-                st.warning(t("WhisperX is not installed. Follow the manual page (docs/pages/docs/whisperx-manual.en-US.md) and install the extra packages yourself, or set whisper.backend to qwen."))
+                st.warning(t("WhisperX is not installed. Close VideoLingo and run `uv run start.py --whisperx` in its folder, or switch back to Qwen3-ASR."))
+            if backend == "whisperx":
+                whisperx_model_settings()
         if runtime == "elevenlabs":
             config_input(t("ElevenLabs API"), "whisper.elevenlabs_api_key")
         elif runtime == "mai":

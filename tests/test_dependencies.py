@@ -43,7 +43,7 @@ def test_requirements_exclude_staged_torch():
     names = {installer.requirement_name(r) for r in installer.read_base_requirements()}
     assert not names.intersection({'torch', 'torchaudio', 'torchvision'})
     assert {'qwen-asr', 'mlx-audio', 'spacy'} <= names
-    # WhisperX is a manual install, not an installer option, and is documented separately.
+    # WhisperX is optional and has its own installer step.
     assert not names.intersection({'whisperx', 'torchcodec', 'pyannote-audio', 'ctranslate2'})
     assert not names.intersection({'moviepy', 'replicate', 'resampy'})
 
@@ -295,13 +295,153 @@ def test_health_check_rejects_whisperx_next_to_mlx(monkeypatch, capsys):
     assert 'separate environment for WhisperX' in capsys.readouterr().out
 
 
-def test_installer_has_no_whisperx_stage():
-    source = (ROOT / 'installer.py').read_text(encoding='utf-8')
-    setup = (ROOT / 'setup_env.py').read_text(encoding='utf-8')
-    assert not hasattr(installer, 'install_whisperx')
-    assert '--with-whisperx' not in source and '/7]' not in source
-    assert '--local-whisperx' not in source and '--local-whisperx' not in setup
-    assert not (ROOT / 'requirements-whisperx.txt').exists()
+def _load_script(name):
+    script_spec = importlib.util.spec_from_file_location(name, ROOT / f'{name}.py')
+    module = importlib.util.module_from_spec(script_spec)
+    script_spec.loader.exec_module(module)
+    return module
+
+
+def _stub_install(monkeypatch, tmp_path):
+    monkeypatch.setattr(installer, 'STATE_FILE', tmp_path / '.videolingo-install.json')
+    monkeypatch.setattr(installer, 'unsupported_platform', lambda: None)
+    for name in ('install_bootstrap', 'maybe_configure_mirror', 'install_torch', 'install_base_requirements',
+                 'install_spacy', 'install_demucs', 'install_project_metadata', 'install_linux_noto_fonts',
+                 'print_asr_summary', 'print_storage_report'):
+        monkeypatch.setattr(installer, name, lambda *args, **kwargs: None)
+    monkeypatch.setattr(installer, 'check_ffmpeg', lambda: True)
+    monkeypatch.setattr(installer, 'health_check', lambda **kwargs: 0)
+
+
+@pytest.mark.parametrize('flags,installed,expected', [
+    ([], None, 0), (['--whisperx'], None, 1), ([], '3.8.6', 0), (['--upgrade'], '3.8.6', 1), (['--upgrade'], None, 0),
+])
+def test_whisperx_is_installed_only_on_request(monkeypatch, tmp_path, flags, installed, expected):
+    _stub_install(monkeypatch, tmp_path)
+    monkeypatch.setattr(installer, 'whisperx_unsupported', lambda: None)
+    monkeypatch.setattr(installer, 'package_version', lambda name: installed if name == 'whisperx' else '1.0')
+    calls = []
+    # Its failure must not break the default install.
+    monkeypatch.setattr(installer, 'install_whisperx', lambda: calls.append(1) and False)
+    assert installer.install_all(installer.build_parser().parse_args(flags)) == 0
+    assert len(calls) == expected
+
+
+def test_whisperx_install_keeps_the_default_packages(monkeypatch):
+    monkeypatch.setattr(installer, 'whisperx_unsupported', lambda: None)
+    monkeypatch.setattr(installer, 'package_version', lambda name: '2.8.0+cu128')
+    seen = {}
+
+    def pip(packages, retries, extra_args):
+        seen.update(packages=packages, constraints=Path(extra_args[-1]).read_text(encoding='utf-8').splitlines())
+        return True
+
+    monkeypatch.setattr(installer, 'soft_pip_install', pip)
+    assert installer.install_whisperx()
+    assert 'whisperx>=3.8.6' in seen['packages']  # no upper bound: the newest release that fits
+    assert 'torch==2.8.0+cu128' in seen['constraints']
+    assert any(line.startswith('transformers') and '<5' in line for line in seen['constraints'])
+
+
+@pytest.mark.parametrize('apple,intel', [(True, False), (False, True)])
+def test_whisperx_is_refused_on_macs(monkeypatch, capsys, apple, intel):
+    monkeypatch.setattr(installer, 'apple_silicon', lambda: apple)
+    monkeypatch.setattr(installer, 'intel_mac', lambda: intel)
+    monkeypatch.setattr(installer, 'pip_install', lambda *a, **k: pytest.fail('pip must not run'))
+    assert not installer.install_whisperx()
+    assert 'Warning: WhisperX' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('flags,tty,answer,expected', [
+    ([], True, 'y', True), ([], True, '', False), (['--yes', '--ask-whisperx'], True, 'y', True),
+    (['--yes', '--ask-whisperx'], False, None, False), (['--yes'], True, None, False),
+    (['--yes', '--whisperx'], True, None, True),
+])
+def test_setup_asks_about_whisperx_only_at_a_terminal(monkeypatch, flags, tty, answer, expected):
+    setup = _load_script('setup_env')
+    monkeypatch.setattr(setup.platform, 'system', lambda: 'Windows')
+    monkeypatch.setattr(setup.sys, 'stdin', type('Stdin', (), {'isatty': lambda self: tty})())
+    monkeypatch.setattr('builtins.input', lambda prompt: pytest.fail('must not prompt') if answer is None else answer)
+    calls = []
+    monkeypatch.setattr(setup, 'run', lambda cmd, **kwargs: calls.append(cmd))
+    args = setup.build_parser().parse_args(flags)
+    setup.ask_whisperx(args)
+    setup.run_installer(Path('/example/bin/python'), args)
+    assert ('--whisperx' in calls[0]) is expected
+
+
+@pytest.mark.parametrize('existing,flags,expected', [
+    (False, [], ['--ask-whisperx']), (False, ['--whisperx'], ['--whisperx']),
+    (True, [], None), (True, ['--whisperx'], ['--whisperx']),
+])
+def test_start_passes_the_whisperx_choice_on(monkeypatch, tmp_path, existing, flags, expected):
+    start = _load_script('start')
+    python = tmp_path / start.PYTHON_RELATIVE
+    python.parent.mkdir(parents=True)
+    python.touch()
+    monkeypatch.setattr(start, 'LOCAL_VENV', tmp_path)
+    monkeypatch.setattr(start, 'SHARED_VENV', tmp_path / 'none')
+    monkeypatch.setattr(start, 'is_python_312', lambda exe: existing and exe == python)
+    monkeypatch.setattr(start, 'is_healthy', lambda exe: True)
+    calls = []
+    monkeypatch.setattr(start.subprocess, 'run', lambda cmd, **kwargs: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0))
+    monkeypatch.setattr(start.sys, 'argv', ['start.py', *flags])
+    assert start.main() == 0
+    assert calls[-1][1:] == ['-m', 'streamlit', 'run', 'st.py']
+    install = [cmd for cmd in calls if 'setup_env.py' in cmd or 'installer.py' in cmd]
+    assert [cmd[-len(expected):] for cmd in install] == [expected] if expected else not install
+
+
+def test_whisperx_model_list(monkeypatch):
+    from core.asr_backend import whisper_models as models
+
+    files = [{'rfilename': name} for name in ('config.json', 'model.bin', 'tokenizer.json')]
+    pages = iter([
+        [{'id': 'Systran/faster-whisper-large-v4', 'downloads': 5, 'siblings': files}],
+        [{'id': 'someone/whisper-hindi-ct2', 'downloads': 9, 'siblings': files},
+         {'id': 'someone/whisper-large-v3-turbo-ct2', 'downloads': 8, 'siblings': files},
+         {'id': 'someone/whisper-incomplete', 'downloads': 7, 'siblings': files[:1]}],
+    ])
+
+    class Response:
+        def raise_for_status(self): pass
+        def json(self): return next(pages)
+
+    urls = []
+    monkeypatch.setenv('HF_ENDPOINT', 'https://mirror.example/')
+    monkeypatch.setattr(models.requests, 'get', lambda url, **kwargs: urls.append(url) or Response())
+    found = models.fetch_models()
+    assert found == ['someone/whisper-hindi-ct2', 'someone/whisper-large-v3-turbo-ct2', 'large-v4']
+    assert set(urls) == {'https://mirror.example/api/models'}
+    options = models.model_options('large-v3', 'de', [*found, 'distil-large-v3', 'small.en'])
+    assert options[0] == 'large-v3' and {'large-v4', 'someone/whisper-hindi-ct2'} <= set(options)
+    assert not [name for name in options if 'turbo' in name or models.english_only(name)]
+    assert 'small.en' in models.model_options('large-v3', 'en', ['small.en'])
+    assert models.model_options('large-v3-turbo', 'de')[0] == 'large-v3-turbo'  # a configured model stays
+
+
+def test_whisperx_sidebar_checks_and_saves_the_model(monkeypatch, tmp_path):
+    from streamlit.testing.v1 import AppTest
+    from core.asr_backend import whisper_models
+    from core.utils import config_utils
+
+    config = tmp_path / 'config.yaml'
+    data = config_utils.yaml.load((ROOT / 'config.yaml').read_text(encoding='utf-8'))
+    data['whisper'].update(backend='whisperx', language='en')
+    with config.open('w', encoding='utf-8') as output:
+        config_utils.yaml.dump(data, output)
+    monkeypatch.setattr(config_utils, 'CONFIG_PATH', str(config))
+    monkeypatch.setattr(whisper_models, 'fetch_models', lambda: ['someone/whisper-new'])
+
+    app = AppTest.from_file(ROOT / 'st.py', default_timeout=60).run()
+    assert not app.exception
+    model = next(item for item in app.selectbox if item.value == 'large-v3')
+    assert 'someone/whisper-new' not in model.options
+    app = app.button(key='whisperx_check_models').click().run()
+    model = next(item for item in app.selectbox if item.value == 'large-v3')
+    app = model.set_value('someone/whisper-new').run()
+    assert not app.exception
+    assert config_utils.yaml.load(config.read_text(encoding='utf-8'))['whisper']['model'] == 'someone/whisper-new'
 
 
 def test_cpu_torch_repaired_on_gpu(monkeypatch):

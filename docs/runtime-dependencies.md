@@ -1,7 +1,7 @@
 # Runtime dependency refresh
 
 > BUILDER-305 update: the default local ASR is now Qwen3-ASR + Qwen3-ForcedAligner.
-> WhisperX is not an installer option and is not in `requirements.txt`. See "Default ASR
+> WhisperX is optional (`installer.py --whisperx`) and is not in `requirements.txt`. See "Default ASR
 > dependencies" below; the WhisperX notes in the rest of this page describe the
 > #599 refresh and apply only after you install WhisperX yourself.
 
@@ -83,8 +83,8 @@ requirements. WhisperX retains `huggingface-hub<1` and TorchCodec 0.7 package
 constraints, but VideoLingo's waveform path does not need TorchCodec's native
 file decoder or FFmpeg shared libraries. `installer.py --check` probes CLI audio
 decoding and pyannote waveform handling when local WhisperX is selected.
-WhisperX is not an installer option. Install steps are in
-[WhisperX (manual install)](pages/docs/whisperx-manual.en-US.md); on Apple Silicon
+WhisperX is optional. Install steps are in
+[WhisperX (optional)](pages/docs/whisperx-manual.en-US.md); on Apple Silicon
 stable WhisperX 3.8.6 (hub <1) cannot share the MLX environment (hub ≥1).
 
 Verified offline (`uv pip compile`, Python 3.13, 2026-09-24):

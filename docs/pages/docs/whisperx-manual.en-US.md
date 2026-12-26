@@ -1,6 +1,6 @@
-# WhisperX (manual install)
+# WhisperX (optional)
 
-VideoLingo's default local speech recognition is **Qwen3-ASR + Qwen3-ForcedAligner**; see the [Start guide](start.en-US.md#asr-runtime). WhisperX is still a local backend (`whisper.backend: whisperx`), including the forced Belle model for Chinese, but it is **not an installer option**. `setup_env.py` and `installer.py` do not install it, do not ask whether to install it, and have no flag for it. This page is the only install guide: you install the extra packages yourself.
+VideoLingo's default local speech recognition is **Qwen3-ASR + Qwen3-ForcedAligner**; see the [Start guide](start.en-US.md#asr-runtime). WhisperX is still a local backend (`whisper.backend: whisperx`), including the forced Belle model for Chinese, but it is **not installed by default**. The first install asks whether to add it, and you can add it at any time.
 
 Consider WhisperX when you want to compare against Qwen, want the punctuation-enhanced Belle Whisper model for Chinese, or already rely on a WhisperX-based workflow.
 
@@ -13,15 +13,13 @@ Consider WhisperX when you want to compare against Qwen, want the punctuation-en
 
 ## Install
 
-These commands are for you to run. The installer will not run them and will not install WhisperX back later.
-
-On Windows or Linux, run this from the VideoLingo folder after setup. It targets the project `.venv`; for a `--shared` environment, replace `.venv` with that environment's path. Do not run it in the default Apple Silicon environment; use a separate environment, as described below.
+Answer `y` when the first install asks about WhisperX. To add it later, or to update it, close VideoLingo and run this from its folder on Windows or Linux:
 
 ```bash
-uv pip install --python .venv "whisperx>=3.8.6,<3.9" "ctranslate2>=4.5,<5" "pyannote-audio>=4.0.4,<5" "torchcodec>=0.7,<0.8"
+uv run start.py --whisperx
 ```
 
-These are the same constraints `requirements.txt` used in 3.0.4. WhisperX 3.8 needs Torch/torchaudio 2.8, torchvision 0.23 and Transformers 4, which match the default environment, so the installed PyTorch build does not change.
+It installs the newest WhisperX release that fits the packages VideoLingo already uses, so PyTorch and the default Qwen3-ASR stay as they are. If a newer WhisperX needs a different PyTorch, pip keeps to the last release that fits. If the installation fails, VideoLingo still starts with Qwen3-ASR. `setup_env.py --whisperx` and `installer.py --whisperx` do the same for custom environments, and `installer.py --upgrade` also updates an installed WhisperX.
 
 If WhisperX is already installed in a separate environment on this computer, the packages still have to be installed here, because VideoLingo imports WhisperX in its own process. The models do not: set `HF_HOME` to the cache folder of that installation, and `large-v3`, the Belle model and the Hugging Face aligners (for example Chinese and Japanese) are reused instead of downloaded again. The English, French, German, Spanish and Italian aligners come from torchaudio and are stored under `TORCH_HOME` (default `~/.cache/torch`). To pre-place a complete local copy under `model_dir` instead, use `_model_cache/large-v3` (the model name), or `_model_cache/Belle-whisper-large-v3-zh-punct-fasterwhisper` when the recognition language is `zh`. See [Where files are stored](start.en-US.md#storage).
 
@@ -29,7 +27,7 @@ After enabling the local WhisperX backend below, run `uv run start.py --check`. 
 
 ## Enable
 
-In the sidebar choose "ASR Runtime: Local" → "Local ASR Backend: WhisperX (manual install)", or set in `config.yaml`:
+In the sidebar choose "ASR Runtime: Local" → "Local ASR Backend: WhisperX (optional)", or set in `config.yaml`:
 
 ```yaml
 whisper:
@@ -39,7 +37,8 @@ whisper:
   language: 'en'
 ```
 
-- `whisper.model` accepts `large-v3`. A name containing `turbo` (including `large-v3-turbo`) is rewritten to `large-v3` before loading, because turbo loops on repeated words in this pipeline. The cache key uses `large-v3` as well.
+- Choose the model in the sidebar under **WhisperX model**, or set `whisper.model` to a faster-whisper name (`large-v3`, `medium`, ...) or the Hugging Face repo id of a CTranslate2 Whisper model. **Check for new models** gets the current list from Hugging Face (or `HF_ENDPOINT`). English-only models are listed only when the recognition language is English. Community models are not tested with VideoLingo.
+- A name containing `turbo` is rewritten to `large-v3` before loading, because turbo loops on repeated words in this pipeline, so turbo models are not listed. The cache key uses `large-v3` as well.
 - With recognition language `zh`, the WhisperX path forces `Huan69/Belle-whisper-large-v3-zh-punct-fasterwhisper` and ignores `whisper.model`.
 - If Chinese is detected while the recognition language is not `zh`, the WhisperX path stops and asks you to select Chinese explicitly.
 - The transcription cache key includes the backend, so WhisperX and Qwen results are never reused for each other.

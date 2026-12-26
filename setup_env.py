@@ -135,9 +135,26 @@ def run_installer(python_exe: Path, args: argparse.Namespace) -> None:
         cmd.append("--skip-demucs")
     if args.require_demucs:
         cmd.append("--require-demucs")
+    if args.whisperx:
+        cmd.append("--whisperx")
     if args.launch:
         cmd.append("--launch")
     run(cmd, cwd=SCRIPT_DIR, env=env)
+
+
+def ask_whisperx(args: argparse.Namespace) -> None:
+    """Offer the optional WhisperX backend, but only to a person at a terminal; the default is no."""
+    if args.whisperx or (args.yes and not args.ask_whisperx):
+        return
+    if platform.system() == "Darwin" or not sys.stdin or not sys.stdin.isatty():
+        return
+    print("\n  Speech recognition uses Qwen3-ASR by default. WhisperX is an optional second local backend.")
+    print("  It adds a few hundred MB of packages, and its model (about 3 GB) downloads on first use.")
+    print("  You can add it later with: uv run start.py --whisperx")
+    try:
+        args.whisperx = input("  Install WhisperX too? [y/N] ").strip().lower() in ("y", "yes")
+    except EOFError:
+        pass
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -150,6 +167,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--auto-mirror", action="store_true", help="use the fastest PyPI mirror for this install only")
     parser.add_argument("--skip-demucs", action="store_true", help="skip optional Demucs install")
     parser.add_argument("--require-demucs", action="store_true", help="fail if Demucs cannot be installed")
+    parser.add_argument("--whisperx", action="store_true", help="also install the optional WhisperX backend")
+    parser.add_argument("--ask-whisperx", action="store_true", help="ask about WhisperX even with --yes")
     parser.add_argument("--launch", action="store_true", help="start VideoLingo after installation")
     parser.add_argument("--force", action="store_true", help="force reinstall staged packages")
     parser.add_argument("--upgrade", action="store_true", help="refresh dependencies within compatibility bounds")
@@ -175,6 +194,7 @@ def main() -> None:
         print("\n  --skip-install: dependencies were not installed")
         print(f"  To install later: {python_exe} {SCRIPT_DIR / 'installer.py'} --yes")
     else:
+        ask_whisperx(args)
         run_installer(python_exe, args)
 
     print("\n" + "=" * 60)

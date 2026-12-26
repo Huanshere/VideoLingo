@@ -44,6 +44,8 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--api", action="store_true", help="start the local HTTP API instead of the web UI")
     mode.add_argument("--check", action="store_true", help="check the environment without installing or launching")
+    parser.add_argument("--whisperx", action="store_true",
+                        help="install or update the optional WhisperX backend, then start")
     args = parser.parse_args()
 
     candidates = [(venv, venv / PYTHON_RELATIVE) for venv in (SHARED_VENV, LOCAL_VENV)]
@@ -63,6 +65,10 @@ def main() -> int:
         setup = [sys.executable, "setup_env.py", "--yes"]
         if target == SHARED_VENV:
             setup.append("--shared")
+        if args.whisperx:
+            setup.append("--whisperx")
+        elif selected is None:
+            setup.append("--ask-whisperx")
         result = subprocess.run(
             setup, cwd=ROOT
         )
@@ -70,6 +76,10 @@ def main() -> int:
             return result.returncode
     else:
         _, python = selected
+        if args.whisperx:
+            result = subprocess.run([str(python), "installer.py", "--yes", "--whisperx"], cwd=ROOT)
+            if result.returncode:
+                return result.returncode
 
     if not python.is_file():
         print("ERROR: VideoLingo's Python environment was not created.")

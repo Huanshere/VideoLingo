@@ -27,7 +27,7 @@ def test_whisperx_audio_probe_without_torchcodec():
     """Optional backend must work with its native file decoder unavailable."""
     import importlib.util
     if importlib.util.find_spec('whisperx') is None:
-        pytest.skip('WhisperX is an optional manual install')
+        pytest.skip('WhisperX is an optional install')
     code = r'''
 import importlib.abc
 import importlib.util
