@@ -232,5 +232,8 @@
     "Fixed voice": "Voz fija",
     "Another voice of fish.audio": "Otra voz de fish.audio",
     "Voice ID or the address of its page": "ID de la voz o la dirección de su página",
-    "Open a voice on fish.audio and copy the address of its page": "Abra una voz en fish.audio y copie la dirección de su página"
+    "Open a voice on fish.audio and copy the address of its page": "Abra una voz en fish.audio y copie la dirección de su página",
+    "LLM Provider": "Proveedor LLM",
+    "Custom": "Personalizado",
+    "Optional preset to fill Base URL and model": "Ajuste preestablecido opcional para rellenar la Base URL y el modelo"
 }
