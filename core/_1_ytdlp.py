@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 from core.utils import *
+from rich.markup import escape
 
 OUTPUT_DIR = "output"
 INPUT_MANIFEST = "input_manifest.json"
@@ -25,7 +26,7 @@ def update_ytdlp():
             del sys.modules['yt_dlp']
         rprint("[green]yt-dlp updated[/green]")
     except subprocess.CalledProcessError as e:
-        rprint(f"[yellow]Warning: Failed to update yt-dlp: {e}[/yellow]")
+        rprint(f"[yellow]Warning: Failed to update yt-dlp: {escape(str(e))}[/yellow]")
     from yt_dlp import YoutubeDL
     return YoutubeDL
 
