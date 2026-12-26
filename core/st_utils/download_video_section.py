@@ -33,6 +33,10 @@ def _format_upload_date(upload_date):
         return f"{date[:4]}-{date[4:6]}-{date[6:]}"
     return upload_date or "-"
 
+def _markdown_text(value):
+    """Text of a video shown as it is, without its characters acting as Markdown."""
+    return re.sub(r"([\\`*_{}\[\]()<>#+\-.!|~$:])", r"\\\1", str(value))
+
 def _render_youtube_metadata(metadata):
     st.subheader(t("Video Information"))
     col1, col2 = st.columns([1, 2])
@@ -43,8 +47,8 @@ def _render_youtube_metadata(metadata):
             except Exception:
                 pass
     with col2:
-        st.markdown(f"**{t('Title')}**: {metadata.get('title', '-')}")
-        st.markdown(f"**{t('Uploader')}**: {metadata.get('uploader', metadata.get('channel', '-'))}")
+        st.markdown(f"**{t('Title')}**: {_markdown_text(metadata.get('title', '-'))}")
+        st.markdown(f"**{t('Uploader')}**: {_markdown_text(metadata.get('uploader', metadata.get('channel', '-')))}")
         st.markdown(f"**{t('Upload Date')}**: {_format_upload_date(metadata.get('upload_date'))}")
         st.markdown(f"**{t('Duration')}**: {_format_duration(metadata.get('duration'))}")
     if metadata.get("description"):
@@ -53,7 +57,7 @@ def _render_youtube_metadata(metadata):
     tags = metadata.get("tags")
     if tags:
         tags_text = ", ".join(map(str, tags)) if isinstance(tags, (list, tuple)) else str(tags)
-        st.markdown(f"**{t('Tags')}**: {tags_text}")
+        st.markdown(f"**{t('Tags')}**: {_markdown_text(tags_text)}")
 
 
 def _css_text(value):
@@ -218,6 +222,8 @@ def download_video_section():
                         st.rerun()
                     except Exception as e:
                         st.error(t("Failed to fetch video information: {error}").replace("{error}", str(e)))
+                        if needs_cookies(e):
+                            st.info(t("This video requires sign-in. Export cookies.txt from your browser and fill in its path under Youtube Settings."))
 
         preview = st.session_state.get("_youtube_metadata_preview")
         if preview and preview.get("url") == url:
