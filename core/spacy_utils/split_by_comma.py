@@ -16,7 +16,7 @@ def analyze_comma(start, doc, token):
     left_phrase = doc[max(start, token.i - 9):token.i]
     right_phrase = doc[token.i + 1:min(len(doc), token.i + 10)]
     
-    suitable_for_splitting = is_valid_phrase(right_phrase) # and is_valid_phrase(left_phrase) # ! no need to chekc left phrase
+    suitable_for_splitting = is_valid_phrase(right_phrase) # and is_valid_phrase(left_phrase) # ! no need to check left phrase
     
     # 🚫 Remove punctuation and check word count
     left_words = [t for t in left_phrase if not t.is_punct]

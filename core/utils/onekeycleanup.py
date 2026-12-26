@@ -1,13 +1,12 @@
 import os
 import glob
-from core._1_ytdlp import find_video_files
+from core._1_ytdlp import find_media_file
 import shutil
 
 def cleanup(history_dir="history"):
-    # Get video file name
-    video_file = find_video_files()
-    video_name = video_file.split("/")[1]
-    video_name = os.path.splitext(video_name)[0]
+    # Get input media file name
+    media_file, _ = find_media_file()
+    video_name = os.path.splitext(os.path.basename(media_file))[0]
     video_name = sanitize_filename(video_name)
     
     # Create required folders
@@ -19,7 +18,8 @@ def cleanup(history_dir="history"):
     os.makedirs(gpt_log_dir, exist_ok=True)
 
     # Move non-log files
-    for file in glob.glob("output/*"):
+    for name in os.listdir("output"):
+        file = os.path.join("output", name)
         if not file.endswith(('log', 'gpt_log')):
             move_file(file, video_history_dir)
 

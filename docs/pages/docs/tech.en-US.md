@@ -1,8 +1,8 @@
 ## Videolingo Video Translation System Technical Documentation
 
-Videolingo is a highly integrated video translation system capable of automatically executing a series of complex operations, including video downloading, audio extraction, speech recognition, text processing, translation, subtitle generation, text-to-speech synthesis, and audio-video synthesis. The system leverages AI technologies (ASR, NLP, LLMs, TTS) and provides both a command-line interface for batch processing and an interactive web interface using Streamlit for task management and system configuration.
+Videolingo is a highly integrated video translation system capable of automatically executing a series of complex operations, including video downloading, audio extraction, speech recognition, text processing, translation, subtitle generation, text-to-speech synthesis, and audio-video synthesis. The system leverages AI technologies (ASR, NLP, LLMs, TTS) and provides both a local HTTP API for serial automation and an interactive web interface using Streamlit for task management and system configuration.
 
-The project has undergone significant refactoring, resulting in a more modular and robust architecture. Core functionalities are now organized into distinct packages and modules, primarily located within the `core` directory and its subdirectories (`asr_backend`, `spacy_utils`, `st_utils`, `tts_backend`, `utils`), as well as a dedicated `batch` directory for batch processing utilities, and a `translations` directory for internationalization.
+The project has undergone significant refactoring, resulting in a more modular and robust architecture. Core functionalities are now organized into distinct packages and modules, primarily located within the `core` directory and its subdirectories (`asr_backend`, `spacy_utils`, `st_utils`, `tts_backend`, `utils`), alongside `api.py` for HTTP automation and a `translations` directory for internationalization.
 
 For developers, many components within the `core` directory – especially files named with the `_X_*.py` numbering scheme – represent distinct steps in the processing pipeline and can be executed individually for debugging purposes. Intermediate and final outputs are typically stored in the `output` directory, with mechanisms for cleanup and archival to the `history` directory.
 
@@ -21,10 +21,10 @@ The following outlines the core technical modules and workflows:
 
 *   `core/asr_backend/demucs_vl.py`: Employs the Demucs model (`htdemucs`) to separate audio into vocal and background tracks, improving the quality of subsequent ASR.
 *   `core/asr_backend/audio_preprocess.py`: Contains fundamental functions for preparing audio: volume normalization (`pydub`), video-to-audio conversion (`ffmpeg`), silence detection (`ffmpeg`), audio duration calculation (`ffmpeg`), splitting long audio files into manageable segments, processing ASR results into DataFrames, saving results, and storing detected languages.
-*   `core/asr_backend/whisperX_local.py`: Implements local audio transcription using the WhisperX library. Optimizes performance based on available hardware (GPU/CPU), handles model downloads (with mirror checking), performs transcription and alignment, adjusts timestamps, and manages GPU memory.
-*   `core/asr_backend/whisperX_302.py`: Implements audio transcription using the 302.ai WhisperX API, including caching and timestamp adjustment.
+*   `core/asr_backend/qwen_asr_local.py`: Default local ASR. Transcribes the raw audio with Qwen3-ASR (1.7B/0.6B) and aligns the text against the vocal track with Qwen3-ForcedAligner-0.6B, in windows of at most 180 s cut at low-energy points. Picks MLX (mlx-audio, 8-bit) on Apple Silicon and the official qwen-asr transformers backend elsewhere, re-attaches punctuation that the aligner strips, and returns the same segment/word structure as WhisperX.
+*   `core/asr_backend/whisperX_local.py`: Manual backend (`whisper.backend: whisperx`). The installer does not install it; see [WhisperX (manual install)](whisperx-manual.en-US.md). Implements local audio transcription using the WhisperX library. Optimizes performance based on available hardware (GPU/CPU), handles model downloads (with mirror checking), performs transcription and alignment, adjusts timestamps, and manages GPU memory.
 *   `core/asr_backend/elevenlabs_asr.py`: Implements audio transcription using the ElevenLabs Speech to Text API, handling audio slicing, API interaction, format conversion (ElevenLabs to Whisper-like format), and temporary file management.
-*   `core/_2_asr.py`: Orchestrates the ASR process. Extracts audio, optionally performs Demucs vocal separation, splits audio, invokes the configured ASR backend (local WhisperX, 302 API, or Elevenlabs API), merges results, processes transcriptions into a DataFrame, and saves the output.
+*   `core/_2_asr.py`: Orchestrates audio preparation, optional vocal separation, recognition with local Qwen3-ASR (default), a manually installed WhisperX backend, or ElevenLabs, content-addressed result caching, and result export.
 
 **4. Text Processing and Translation Module (`core`, `core/spacy_utils`):**
 
@@ -53,14 +53,13 @@ The following outlines the core technical modules and workflows:
 *   `core/_8_2_dub_chunks.py`: Analyzes the audio task file, calculates time gaps and speaking rates, determines optimal cut points for dubbing chunks based on speed and pauses, merges lines where necessary, matches subtitles, and updates the task file.
 *   `core/_9_refer_audio.py`: Extracts specific audio segments from the source vocal track based on timestamps defined in the audio task file, creating reference audio files used by certain TTS engines (e.g., GPT-SoVITS, F5-TTS, FishTTS).
 *   **TTS Backends (`core/tts_backend`):**
-    *   `core/tts_backend/azure_tts.py`: Interface to the Azure Text-to-Speech API.
     *   `core/tts_backend/custom_tts.py`: Placeholder/template for integrating custom TTS engines.
     *   `core/tts_backend/edge_tts.py`: Interface to Microsoft Edge TTS using the `edge-tts` command-line tool.
-    *   `core/tts_backend/fish_tts.py`: Interface to the 302.ai Fish TTS API.
     *   `core/tts_backend/gpt_sovits_tts.py`: Interface to a local GPT-SoVITS server, including server startup logic.
     *   `core/tts_backend/openai_tts.py`: Interface to the OpenAI Text-to-Speech API.
     *   `core/tts_backend/sf_cosyvoice2.py`: Interface to the SiliconFlow CosyVoice2 TTS API, supporting reference audio.
     *   `core/tts_backend/sf_fishtts.py`: Interface to the SiliconFlow Fish TTS API, supporting preset, custom, and dynamic voice modes with reference audio.
+    *   `core/tts_backend/fish_audio_tts.py`: Interface to the API of Fish Audio: the voice of the video is cloned from one reference, or a fixed voice is used by its ID.
     *   `core/tts_backend/_302_f5tts.py`: Interface to the 302.ai F5-TTS API, which uses reference audio for voice cloning.
     *   `core/tts_backend/estimate_duration.py`: Provides functions to estimate the speaking duration of text based on syllable counts and punctuation pauses for a given language. Used for audio task generation and subtitle trimming.
     *   `core/tts_backend/tts_main.py`: Central TTS dispatcher. Cleans input text, selects the appropriate TTS backend based on configuration (`load_key("tts_method")`), calls the corresponding TTS function, handles errors using retries and GPT-based text correction, validates audio duration, and saves the output WAV file.
@@ -76,16 +75,16 @@ The following outlines the core technical modules and workflows:
 *   `core/utils/decorator.py`: Defines reusable decorators: `except_handler` for adding retry logic and error reporting to functions, and `check_file_exists` for skipping function execution if the output file already exists. Uses `rich` for formatted output.
 *   `core/utils/delete_retry_dubbing.py`: Provides a function (`delete_dubbing_files`) to clean up specific intermediate files and directories associated with the dubbing process (e.g., `dub.wav`, `output_dub.mp4`, `output/audio/segs`).
 *   `core/utils/onekeycleanup.py`: Implements a `cleanup` function to organize and archive files from the `output` directory into a structured `history` directory based on the video name. Includes filename sanitization and robust file moving/deletion logic.
-*   `core/utils/pypi_autochoose.py`: A utility for automatically testing and selecting the fastest PyPI mirror and configuring pip to use it. Uses `rich` for UI.
+*   `core/utils/pypi_autochoose.py`: A utility that tests PyPI mirrors and returns the fastest one. `installer.py --auto-mirror` uses it for that install only; pip's configuration is not changed. Uses `rich` for UI.
 *   `core/utils/models.py`: Defines constants representing filepaths of various intermediate and output files used throughout the pipeline.
 *   `core/__init__.py`, `core/asr_backend/__init__.py`, `core/spacy_utils/__init__.py`, `core/st_utils/__init__.py`, `core/tts_backend/__init__.py`: Package initialization files, defining the public interfaces (`__all__`) for their respective packages/subpackages.
 *   `core/__init__.py`: Initializes the main `core` package, exporting key functions and modules from subpackages for easier access.
 
-**8. Batch Processing Module (`batch`):**
+**8. Shared pipeline and HTTP API:**
 
-*   `batch/utils/settings_check.py`: Validates the settings defined in `batch/tasks_setting.xlsx` against the video files in `batch/input`, checking for file existence, valid URLs, and correct configuration values (e.g., dubbing flags). Uses `rich` for output.
-*   `batch/utils/video_processor.py`: Defines the `process_video` function, which orchestrates the processing pipeline for *a single* video in a batch job. Handles input (URL or local file), calls the core processing steps (transcription, translation, subtitling, optional dubbing), manages retries, handles output folders, and invokes `cleanup`.
-*   `batch/utils/batch_processor.py`: The main coordinator for batch processing. Reads tasks from `batch/tasks_setting.xlsx` (using `pandas`), iterates through the tasks, validates settings (`settings_check.py`), manages language configuration changes, calls `video_processor.py` for each video, handles errors and retries (including recovering files from the ERROR folder), and updates the status in the Excel file. Uses `rich` for console output.
+* `core/pipeline.py`: One subtitle/dubbing plan shared by Streamlit and the API.
+* `core/task_runner.py`: Sequential background execution, progress, pause and cooperative stop.
+* `api.py`: Local HTTP input, run, status, stop, file and archive endpoints. Uses the existing `config.yaml`, `output/` and `history/`; replaces Excel batch processing.
 
 **9. Streamlit Interface Module (`core/st_utils`, `st.py`):**
 
@@ -98,4 +97,4 @@ The following outlines the core technical modules and workflows:
 
 *   `translations/translations.py`: Implements UI translation functionality. Defines supported display languages, loads translated strings from JSON files based on the selected language (`load_key("display_language")`), and provides a `translate(key)` function to retrieve translated text, falling back to the original key if a translation is missing.
 
-Videolingo automates the complete process from video acquisition to the final generation of videos with translated subtitles and dubbing.  The enhanced modular design allows each step to be more easily run and debugged, provides greater flexibility through multiple backend options (ASR, TTS), and offers improved configuration management and user interfaces for both interactive and batch processing workflows.
+Videolingo automates the complete process from video acquisition to the final generation of videos with translated subtitles and dubbing.  The enhanced modular design allows each step to be more easily run and debugged, provides greater flexibility through multiple backend options (ASR, TTS), and offers improved configuration management and user interfaces for both interactive and API workflows.

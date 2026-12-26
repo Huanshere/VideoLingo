@@ -23,7 +23,8 @@ def split_chunks_by_chars(chunk_size, max_i):
     sentence_count = 0
     for sentence in sentences:
         if len(chunk) + len(sentence + '\n') > chunk_size or sentence_count == max_i:
-            chunks.append(chunk.strip())
+            if chunk.strip():  # a first sentence longer than chunk_size leaves nothing to flush
+                chunks.append(chunk.strip())
             chunk = sentence + '\n'
             sentence_count = 1
         else:
@@ -67,9 +68,15 @@ def translate_all():
                 future = executor.submit(translate_chunk, chunk, chunks, theme_prompt, i)
                 futures.append(future)
             results = []
-            for future in concurrent.futures.as_completed(futures):
-                results.append(future.result())
-                progress.update(task, advance=1)
+            try:
+                for future in concurrent.futures.as_completed(futures):
+                    check_cancel()
+                    results.append(future.result())
+                    progress.update(task, advance=1)
+            except BaseException:
+                for f in futures:
+                    f.cancel()
+                raise
 
     results.sort(key=lambda x: x[0])  # Sort results based on original order
     
