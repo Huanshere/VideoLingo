@@ -28,3 +28,10 @@ def test_indented_timing_line_with_coordinates(prefix):
     )
 
     assert read_cues(subtitle.encode()) == [(1.0, 2.0, "Hello world.")]
+
+
+@pytest.mark.parametrize("prefix", ["1 ", "\u200e", "\u200f", "\ufeff"])
+def test_number_or_invisible_mark_before_the_time(prefix):
+    subtitle = f"{prefix}00:00:01,000 --> 00:00:02,000\nHello world.\n"
+
+    assert read_cues(subtitle.encode()) == [(1.0, 2.0, "Hello world.")]

@@ -10,7 +10,9 @@ from core.utils.models import _2_CLEANED_CHUNKS, _3_1_SPLIT_BY_NLP, _3_2_SPLIT_B
 
 # Inside output/, as the generated subtitles are in output/ itself
 SUBTITLE_DIR = "input"
-CUE_TIMES = re.compile(r"(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)")
+# Some files put the number on the same line, or an invisible mark before the time
+CUE_TIMES = re.compile(r"[\s\u200e\u200f\ufeff]*(?:\d+\s+)?"
+                       r"(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)")
 TAGS = re.compile(r"<[^>]*>|\{\\[^}]*\}")  # <i> <font color=...> {\an8}
 
 
@@ -25,7 +27,7 @@ def read_cues(content: bytes):
     lines = text.splitlines()
     for i, line in enumerate(lines):
         # Timing lines start with a timestamp; dialogue may contain one later.
-        times = CUE_TIMES.match(line.lstrip())
+        times = CUE_TIMES.match(line)
         if times:
             if blocks and lines[i - 1].strip().isdigit():
                 blocks[-1][2].pop()  # the number of this subtitle
