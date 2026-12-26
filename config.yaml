@@ -28,7 +28,8 @@ whisper:
   # Recognition language ISO 639-1, or "auto"
   language: 'en'
   detected_language: 'en'
-  # Recognition runtime: "local" (default), "elevenlabs" or "mai" (MAI-Transcribe-2).
+  # Recognition runtime: "local" (default), "elevenlabs", "mai" (MAI-Transcribe-2)
+  # or "assemblyai" (AssemblyAI via OpenRouter).
   runtime: 'local'
   # Local ASR backend: "qwen" (default: Qwen3-ASR + Qwen3-ForcedAligner-0.6B) or "whisperx".
   # whisperx is not installed by the installer. Install its packages yourself from
@@ -54,6 +55,10 @@ whisper:
   mai_provider: 'azure'
   # OpenRouter API key for optional MAI-Transcribe-2 via OpenRouter.
   mai_openrouter_api_key: ''
+  # OpenRouter API key for optional AssemblyAI recognition.
+  openrouter_api_key: ''
+  # *AssemblyAI model of OpenRouter
+  assemblyai_model: 'assemblyai/universal-3-5-pro'
 
 # Whether to burn subtitles into the video
 burn_subtitles: true
