@@ -476,10 +476,14 @@ def transcribe_window(run, raw, a, b, language, probes=None, offset=0.0, forced=
         if heard_instead:
             raise language_mismatch_error(
                 span, language, f"{reason}; the probe clips sound like {heard_instead}")
+    retry_seconds, search_seconds = RETRY_WINDOW_SECONDS, RETRY_SEARCH_SECONDS
+    if 2 * MIN_WINDOW_SECONDS <= seconds <= retry_seconds:
+        search_seconds = max(MIN_WINDOW_SECONDS, seconds / 4)
+        retry_seconds = (seconds + search_seconds) / 2
     rprint(f"[yellow]⚠️ Qwen3-ASR output for {span} looks degenerate ({reason}); "
-           f"retrying in {RETRY_WINDOW_SECONDS} s windows...[/yellow]")
+           f"retrying in windows of up to {retry_seconds:.2f} s...[/yellow]")
     pieces = []
-    parts = split_windows(raw[a:b], window_seconds=RETRY_WINDOW_SECONDS, search_seconds=RETRY_SEARCH_SECONDS)
+    parts = split_windows(raw[a:b], window_seconds=retry_seconds, search_seconds=search_seconds)
     for sa, sb in parts:
         if sb - sa >= int(MIN_WINDOW_SECONDS * SAMPLE_RATE):
             sub_lang, sub_text = run(raw[a + sa:a + sb], language)
