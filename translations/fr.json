@@ -34,6 +34,8 @@
     "Video Resolution": "Résolution vidéo",
     "Recommended for videos with loud background noise, but will increase processing time": "Recommandé pour les vidéos avec beaucoup de bruit de fond, mais augmente le temps de traitement",
     "Dubbing Settings": "Paramètres de doublage",
+    "Original voice volume in dubbed video": "Volume des voix originales dans la vidéo doublée",
+    "Without vocal separation, this also adjusts the original background audio.": "Si les voix ne sont pas isolées, ce réglage modifie aussi le volume du fond sonore d’origine.",
     "TTS Method": "Méthode TTS",
     "SiliconFlow API Key": "Clé API SiliconFlow",
     "Mode Selection": "Sélection du mode",

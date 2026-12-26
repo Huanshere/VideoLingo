@@ -34,6 +34,8 @@
     "Video Resolution": "動画解像度",
     "Recommended for videos with loud background noise, but will increase processing time": "背景ノイズの大きい動画に推奨されますが、処理時間が増加します",
     "Dubbing Settings": "吹き替え設定",
+    "Original voice volume in dubbed video": "吹き替え動画に残す元の話し声の音量",
+    "Without vocal separation, this also adjusts the original background audio.": "声を分離していない場合は、元の背景音の音量も一緒に変わります。",
     "TTS Method": "TTS方式",
     "SiliconFlow API Key": "SiliconFlow APIキー",
     "Mode Selection": "モード選択",

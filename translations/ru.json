@@ -34,6 +34,8 @@
     "Video Resolution": "Разрешение видео",
     "Recommended for videos with loud background noise, but will increase processing time": "Рекомендуется для видео с громким фоновым шумом, но увеличит время обработки",
     "Dubbing Settings": "Настройки дубляжа",
+    "Original voice volume in dubbed video": "Громкость оригинальных голосов в видео с дубляжом",
+    "Without vocal separation, this also adjusts the original background audio.": "Если голоса не отделены, громкость фоновых звуков тоже изменится.",
     "TTS Method": "Метод TTS",
     "SiliconFlow API Key": "API-ключ SiliconFlow",
     "Mode Selection": "Выбор режима",

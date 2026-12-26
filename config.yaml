@@ -120,6 +120,9 @@ pause_after_translate: false
 # TTS selection [edge_tts, openai_tts, fish_audio, f5tts, sf_fish_tts, sf_cosyvoice2, gpt_sovits, custom_tts]
 tts_method: 'edge_tts'
 
+# Original voice in the dubbed video (0-100%). Without Demucs this includes background audio.
+dub_original_volume: 0
+
 # SiliconFlow FishTTS
 sf_fish_tts:
   # SiliconFlow API key
