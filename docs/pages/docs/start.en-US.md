@@ -206,11 +206,11 @@ Choose **ASR Runtime → MAI-Transcribe-2** in the sidebar, then select **Azure 
 
 Azure MAI uses the fast transcription API; OpenRouter uses its [dedicated audio transcription API](https://openrouter.ai/docs/guides/overview/multimodal/stt) with model `microsoft/mai-transcribe-2`. Both request clean text and word timestamps. OpenRouter uploads are split into roughly two-minute clips to fit its processing timeout. Audio is sent to the selected cloud provider and may incur charges. Azure MAI-Transcribe-2 is in public preview without an SLA; check that your resource region supports it. Provider and API version distinguish cached transcripts; credentials and resource region are excluded from cache identity. The [contributor's evaluation in #618](https://github.com/Huanshere/VideoLingo/pull/618) compared MAI with WhisperX, not the current Qwen3-ASR default.
 
-#### Optional FonadaLabs Kapture V3 (Indian languages)
+#### Optional FonadaLabs Kapture 3.1 (Indian languages)
 
-Choose **ASR Runtime → FonadaLabs Kapture V3**, enter your FonadaLabs API key (`whisper.fonada_api_key`) and pick the recognition language: `en`, `hi` (also for Hinglish), `bn`, `gu`, `kn`, `ml`, `mr`, `or`, `pa`, `ta` or `te`. Automatic language detection is not available for this runtime.
+Choose **ASR Runtime → FonadaLabs Kapture 3.1**, enter your FonadaLabs API key (`whisper.fonada_api_key`) and pick the recognition language: `en`, `hi` (also for Hinglish), `bn`, `gu`, `kn`, `ml`, `mr`, `or`, `pa`, `ta` or `te`. VideoLingo does not use Kapture's automatic language detection.
 
-Kapture V3 returns text without word timestamps. VideoLingo cuts the audio at pauses into phrases (Silero VAD, usually 2.5–14 s) and uses the measured edges of each phrase as subtitle times. Nothing is interpolated inside a phrase, so subtitle lines that fall inside one phrase are shown together as one cue.
+Kapture 3.1 returns text without word timestamps. VideoLingo cuts the audio at pauses into phrases (Silero VAD, usually 2.5–14 s) and uses the measured edges of each phrase as subtitle times. Nothing is interpolated inside a phrase, so subtitle lines that fall inside one phrase are shown together as one cue.
 
 Up to 100 phrases go into one request, each in its own 24 s slot padded with silence. **FonadaLabs bills the padded audio, which is several times longer than the speech itself.** Finished phrases are kept in `.cache/asr/fonada`, so a run that stops (for example when credits run out) resumes without sending them again.
 

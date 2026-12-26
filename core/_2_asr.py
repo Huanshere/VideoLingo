@@ -95,7 +95,7 @@ def transcribe():
         rprint(f"[cyan]🎤 Transcribing audio with MAI-Transcribe-2 via {selected_provider()}...[/cyan]")
     elif runtime == "fonada":
         from core.asr_backend.fonada_asr import transcribe_audio_fonada as ts
-        rprint("[cyan]🎤 Transcribing audio with FonadaLabs Kapture V3...[/cyan]")
+        rprint("[cyan]🎤 Transcribing audio with FonadaLabs Kapture 3.1...[/cyan]")
     else:
         raise ValueError(f"Unsupported ASR runtime: {runtime}")
 

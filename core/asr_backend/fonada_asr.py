@@ -1,6 +1,6 @@
-"""FonadaLabs Kapture V3 cloud ASR with utterance-level timing.
+"""FonadaLabs Kapture 3.1 cloud ASR with utterance-level timing.
 
-Kapture V3 returns text without word timestamps. To keep subtitle timing genuine,
+Kapture 3.1 returns text without word timestamps. To keep subtitle timing genuine,
 the audio is cut at pauses into short speech utterances (Silero VAD, already used
 by the local backend) and each utterance is transcribed by its own request. Every
 word of an utterance carries that utterance's measured span; no word timing is
@@ -20,11 +20,11 @@ from rich import print as rprint
 
 from core.utils import check_cancel, load_key, load_key_or
 
-API_URL = "https://api.fonada.ai/v3/asr/transcribe"
-MODEL = "kapture-v3"
+API_URL = "https://api.fonada.ai/v1/speech-to-text"
+MODEL = "kapture_v3_1"
 CACHE_IDENTITY = f"{MODEL}:utterance:v1"
 BATCH_IDENTITY = f"{MODEL}:slots24:v1"
-# Kapture V3 languages when this integration was written; Fonada validates the code itself.
+# Kapture 3.1 languages when this integration was written; Fonada validates the code itself.
 LANGUAGES = {
     "en": "English", "hi": "हिन्दी (Hindi / Hinglish)", "bn": "বাংলা (Bengali)",
     "gu": "ગુજરાતી (Gujarati)", "kn": "ಕನ್ನಡ (Kannada)", "ml": "മലയാളം (Malayalam)",
@@ -271,7 +271,8 @@ def post_audio(api_key, language, file, label="", session=requests, limiter=None
         try:
             response = session.post(
                 API_URL, headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
-                files={"file": file}, data={"language_id": language}, timeout=timeout,
+                files={"file": file}, data={"model": MODEL, "language": language, "mode": "native"},
+                timeout=timeout,
             )
         except (requests.ConnectionError, requests.Timeout) as error:
             if attempt == ATTEMPTS:
@@ -289,7 +290,7 @@ def post_audio(api_key, language, file, label="", session=requests, limiter=None
         if code == "credits_exhausted":
             raise FonadaError("FonadaLabs credits are exhausted; top up and run again (finished utterances are kept)")
         if code == "unsupported_language" or (status == 400 and "language" in code):
-            raise FonadaError(f"FonadaLabs does not support language_id '{language}'. Supported: {', '.join(LANGUAGES)}")
+            raise FonadaError(f"FonadaLabs does not support language '{language}'. Supported: {', '.join(LANGUAGES)}")
         if status == 429 and code in ("rate_limit_exceeded", "concurrent_limit_exceeded", ""):
             # Not an error of this request: wait for the window to clear, without using attempts.
             waits += 1

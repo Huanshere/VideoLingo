@@ -101,8 +101,8 @@ class TransportTests(unittest.TestCase):
         text = fonada_asr.transcribe_clip("secret", "hi", b"RIFF", "0-1s", session)
         self.assertEqual(text, "नमस्ते दुनिया")
         url, kwargs = session.calls[0]
-        self.assertEqual(url, "https://api.fonada.ai/v3/asr/transcribe")
-        self.assertEqual(kwargs["data"], {"language_id": "hi"})
+        self.assertEqual(url, "https://api.fonada.ai/v1/speech-to-text")
+        self.assertEqual(kwargs["data"], {"model": "kapture_v3_1", "language": "hi", "mode": "native"})
         self.assertEqual(kwargs["headers"]["Authorization"], "Bearer secret")
         self.assertEqual(kwargs["files"]["file"][1], b"RIFF")
 
@@ -157,7 +157,7 @@ class TransportTests(unittest.TestCase):
 
     def test_unsupported_language_names_the_supported_codes(self):
         session = Session(response(400, {"detail": {"error": "unsupported_language"}}))
-        with self.assertRaisesRegex(fonada_asr.FonadaError, "does not support language_id 'xx'.*ta"):
+        with self.assertRaisesRegex(fonada_asr.FonadaError, "does not support language 'xx'.*ta"):
             fonada_asr.transcribe_clip("k", "xx", b"RIFF", "", session)
 
     def test_requests_over_the_25_mb_limit_are_never_sent(self):

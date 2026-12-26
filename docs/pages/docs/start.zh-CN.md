@@ -205,11 +205,11 @@ uv run start.py
 
 Azure MAI 使用快速转写 API；OpenRouter 使用[专用音频转写 API](https://openrouter.ai/docs/guides/overview/multimodal/stt) 和 `microsoft/mai-transcribe-2` 模型。两种方式都请求清理后的文本及词级时间戳。OpenRouter 会将音频拆为约两分钟的片段，以适应处理超时限制。音频会发送到选定的云服务商，可能产生费用。Azure MAI-Transcribe-2 目前为无 SLA 的公开预览；请确认资源区域支持该模型。缓存会区分服务商及 API 版本，但不包含密钥或 Azure 区域。[#618 的贡献者评测](https://github.com/Huanshere/VideoLingo/pull/618)比较的是 MAI 与 WhisperX，尚未比较当前默认的 Qwen3-ASR。
 
-#### 可选的 FonadaLabs Kapture V3（印度语言）
+#### 可选的 FonadaLabs Kapture 3.1（印度语言）
 
-在侧栏选择 **ASR Runtime → FonadaLabs Kapture V3**，填写 FonadaLabs API 密钥（`whisper.fonada_api_key`），并选择识别语言：`en`、`hi`（也用于印地英语混说）、`bn`、`gu`、`kn`、`ml`、`mr`、`or`、`pa`、`ta` 或 `te`。此运行时不支持自动检测语言。
+在侧栏选择 **ASR Runtime → FonadaLabs Kapture 3.1**，填写 FonadaLabs API 密钥（`whisper.fonada_api_key`），并选择识别语言：`en`、`hi`（也用于印地英语混说）、`bn`、`gu`、`kn`、`ml`、`mr`、`or`、`pa`、`ta` 或 `te`。VideoLingo 没有使用 Kapture 的自动语言检测。
 
-Kapture V3 只返回文本，不返回逐词时间戳。VideoLingo 先用 Silero VAD 在停顿处把音频切成语句（通常 2.5–14 秒），并以每句实际测得的边界作为字幕时间。语句内部不插值，落在同一语句内的多行字幕会合并为一条显示。
+Kapture 3.1 只返回文本，不返回逐词时间戳。VideoLingo 先用 Silero VAD 在停顿处把音频切成语句（通常 2.5–14 秒），并以每句实际测得的边界作为字幕时间。语句内部不插值，落在同一语句内的多行字幕会合并为一条显示。
 
 每个请求最多包含 100 句，每句放在一个 24 秒的时段里，其余部分用静音填充。**FonadaLabs 按填充后的时长计费，会比实际语音长好几倍。** 已完成的语句保存在 `.cache/asr/fonada`，中断（例如额度用尽）后重新运行不会重复发送。
 
