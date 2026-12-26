@@ -205,6 +205,14 @@ uv run start.py
 
 Azure MAI 使用快速转写 API；OpenRouter 使用[专用音频转写 API](https://openrouter.ai/docs/guides/overview/multimodal/stt) 和 `microsoft/mai-transcribe-2` 模型。两种方式都请求清理后的文本及词级时间戳。OpenRouter 会将音频拆为约两分钟的片段，以适应处理超时限制。音频会发送到选定的云服务商，可能产生费用。Azure MAI-Transcribe-2 目前为无 SLA 的公开预览；请确认资源区域支持该模型。缓存会区分服务商及 API 版本，但不包含密钥或 Azure 区域。[#618 的贡献者评测](https://github.com/Huanshere/VideoLingo/pull/618)比较的是 MAI 与 WhisperX，尚未比较当前默认的 Qwen3-ASR。
 
+### 大模型用量限制
+
+以下设置只能在 `config.yaml` 中修改：
+
+- `api.max_total_tokens`：当前视频用掉这么多 token 后，任务会报错停止。默认 `0`，表示不限制。已经发出的请求会继续完成，所以最终用量可能略高于上限。已完成的回复有缓存，调高上限后重新运行即可继续。各步骤的用量记录在 `output/gpt_log/usage.json`。如果服务商不返回 token 用量，这个上限不起作用。
+- `api.thinking`：`disabled`（默认）或 `enabled`，只发送给 DeepSeek 官方 API。V4 默认开启思考，会消耗更多 token。
+- `whisper.max_repetition_cycles`：同一个词或不超过 4 个词的短语连续重复达到这个次数时，在调用大模型前停止。默认 `0`，表示关闭，因为笑声或口号也可能连续重复。
+
 <a id="storage"></a>
 ### 文件存放位置
 

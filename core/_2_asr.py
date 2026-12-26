@@ -3,6 +3,7 @@ from core.asr_backend.audio_preprocess import process_transcription, convert_vid
 from core._1_ytdlp import find_media_file
 from core.utils.models import *
 from core.asr_backend import transcription_cache as cache
+from core.asr_backend.transcript_quality import validate_transcript_quality
 
 def local_backend(whisper):
     """Local ASR backend: "qwen" (default) or "whisperx" (install the packages yourself)."""
@@ -64,7 +65,9 @@ def transcribe():
     if cached:
         check_cancel()
         update_key("whisper.detected_language", cached["language"])
-        save_results(process_transcription(cached["result"]))
+        df = process_transcription(cached["result"])
+        validate_transcript_quality(df, whisper.get("max_repetition_cycles"))
+        save_results(df)
         rprint("[green]Reused transcription from the content cache.[/green]")
         return
 
@@ -122,6 +125,7 @@ def transcribe():
         # Silence (or a wrong recognition language) yields no words; later steps need at least one.
         raise ValueError("No speech was recognized in the audio. Check the source audio, "
                          "or set the recognition language explicitly and retry.")
+    validate_transcript_quality(df, whisper.get("max_repetition_cycles"))
     save_results(df)
     if key:
         cache.write_result(key, "complete", combined_result, language)

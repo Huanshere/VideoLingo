@@ -206,6 +206,14 @@ Choose **ASR Runtime → MAI-Transcribe-2** in the sidebar, then select **Azure 
 
 Azure MAI uses the fast transcription API; OpenRouter uses its [dedicated audio transcription API](https://openrouter.ai/docs/guides/overview/multimodal/stt) with model `microsoft/mai-transcribe-2`. Both request clean text and word timestamps. OpenRouter uploads are split into roughly two-minute clips to fit its processing timeout. Audio is sent to the selected cloud provider and may incur charges. Azure MAI-Transcribe-2 is in public preview without an SLA; check that your resource region supports it. Provider and API version distinguish cached transcripts; credentials and resource region are excluded from cache identity. The [contributor's evaluation in #618](https://github.com/Huanshere/VideoLingo/pull/618) compared MAI with WhisperX, not the current Qwen3-ASR default.
 
+### LLM usage limits
+
+These settings are only in `config.yaml`:
+
+- `api.max_total_tokens`: stops the task with an error once the current video has used this many tokens. `0` (default) means unlimited. Requests already running still finish, so the total can end slightly above the limit. Finished replies are cached: raise the limit and run again to continue. Usage per step is in `output/gpt_log/usage.json`. The limit has no effect if the provider does not report token usage.
+- `api.thinking`: `disabled` (default) or `enabled`, sent only to the official DeepSeek API, where V4 thinks by default and uses more tokens.
+- `whisper.max_repetition_cycles`: stops before the LLM steps when a word or phrase of up to 4 words repeats this many times in a row. `0` (default) turns it off, because laughter or chants can also repeat.
+
 <a id="storage"></a>
 ### Where files are stored
 

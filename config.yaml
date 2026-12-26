@@ -15,6 +15,11 @@ api:
   base_url: 'https://api.openlux.ai/v1'
   model: 'gpt-6-luna'
   llm_support_json: false
+  # *Stop the task once the current video has used this many LLM tokens (0 = unlimited).
+  # Needs a provider that reports token usage; see output/gpt_log/usage.json.
+  max_total_tokens: 0
+  # *Official DeepSeek API only: 'disabled' or 'enabled'. V4 thinks by default, which costs more tokens.
+  thinking: 'disabled'
 # *Number of LLM multi-threaded accesses, set to 1 if using local LLM
 max_workers: 4
 
@@ -44,6 +49,9 @@ whisper:
   # *WhisperX only: large-v3. A name containing "turbo" (including large-v3-turbo) is
   # rewritten to large-v3 before loading. For zh, WhisperX forces Belle/large-v3 and ignores this.
   model: 'large-v3'
+  # *Stop before the LLM steps when a word or phrase repeats this many times in a row (0 = off).
+  # Laughter or chants can also repeat, so try 12 or more.
+  max_repetition_cycles: 0
   # ElevenLabs API key (experimental)
   elevenlabs_api_key: 'your_elevenlabs_api_key'
   # Azure Speech key and region for optional MAI-Transcribe-2. Leave the region
