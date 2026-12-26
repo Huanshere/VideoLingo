@@ -151,7 +151,7 @@ uv run start.py
 
 以后在 VideoLingo 文件夹中运行 `uv run start.py` 即可启动。Apple Silicon 自动使用 MLX，Intel Mac 使用 CPU 识别。Intel Mac 默认配音只保留新生成的语音，不保留原视频的背景音。
 
-如果访问 PyPI 或 PyTorch 官方源很慢，首次安装请改用 `uv run --no-project --python 3.12 setup_env.py --yes --auto-mirror`。它会在 PyPI 官方源和清华镜像中选较快的一个；选中镜像时，PyTorch 也会先从南京大学镜像下载。只对本次安装有效。
+安装前会测试官方源和国内镜像（PyPI 用清华，PyTorch 用南京大学）的延迟和下载速度，给出推荐，按回车即采用。选择只对本次安装有效，不会修改 pip 的配置；如果你已经给 pip 配置了下载源，则保持不变。直接运行 `setup_env.py` 或 `installer.py` 时默认使用官方源，可用 `--network auto`（自动选较快的）、`ask`、`mirror` 或 `direct` 指定。安装过程的提示跟随系统语言。
 
 ![tutorial](./zh_page.png)
 

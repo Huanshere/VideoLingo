@@ -24,7 +24,6 @@ streamlit-searchbox>=0.1.24,<0.2
 yt-dlp>=2026.6.9
 json-repair>=0.58.6,<1
 ruamel.yaml>=0.19.1,<0.20
-InquirerPy>=0.3.4,<0.4
 # Built-in subtitle typesetting (core/utils/typeset.py): HarfBuzz measures every line in the
 # font it is drawn in, BudouX breaks Chinese, Japanese and Thai between words, fontTools cuts the
 # Chinese and Japanese faces fetched on first use down to one weight.

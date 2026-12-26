@@ -11,6 +11,8 @@ import wave
 
 import pytest
 
+from network_check import Sources
+
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('installer', ROOT / 'installer.py')
 installer = importlib.util.module_from_spec(spec)
@@ -80,7 +82,7 @@ def test_qwen_asr_requirements_follow_platform(monkeypatch, system, machine, eng
 
 @pytest.mark.parametrize('system,machine,release,expected', [
     ('Darwin', 'x86_64', '13.6', None),
-    ('Darwin', 'ppc', '13.6', 'Unsupported macOS CPU architecture'),
+    ('Darwin', 'ppc', '13.6', 'Unsupported Mac processor'),
     ('Darwin', 'arm64', '13.6.1', 'macOS 14 or newer'),
     ('Darwin', 'arm64', '14.5', None),
     ('Darwin', 'arm64', '26.0', None),
@@ -107,11 +109,11 @@ def test_install_all_stops_before_pip_on_unsupported_platform(monkeypatch, capsy
 def test_install_state_records_only_successful_setup(tmp_path, monkeypatch, health_status, has_install_state):
     monkeypatch.setattr(installer, 'STATE_FILE', tmp_path / '.videolingo-install.json')
     monkeypatch.setattr(installer, 'unsupported_platform', lambda: None)
-    for name in ('install_bootstrap', 'maybe_configure_mirror', 'install_torch',
-                 'install_base_requirements', 'install_spacy', 'install_project_metadata',
+    for name in ('choose_package_sources', 'install_bootstrap', 'install_torch',
+                 'install_base_requirements', 'install_project_metadata',
                  'install_linux_noto_fonts', 'print_asr_summary', 'print_storage_report'):
         monkeypatch.setattr(installer, name, lambda *args, **kwargs: None)
-    monkeypatch.setattr(installer, 'check_ffmpeg', lambda: True)
+    monkeypatch.setattr(installer, 'prepare_ffmpeg', lambda: True)
     monkeypatch.setattr(installer, 'health_check', lambda **kwargs: health_status)
 
     args = installer.build_parser().parse_args(['--skip-demucs'])
@@ -119,31 +121,41 @@ def test_install_state_records_only_successful_setup(tmp_path, monkeypatch, heal
     assert installer.STATE_FILE.exists() is has_install_state
 
 
-def test_auto_mirror_is_scoped_to_this_install(monkeypatch):
-    import sys, types
+@pytest.mark.parametrize('flags,mode', [
+    (['--auto-mirror'], 'auto'), (['--network', 'ask'], 'ask'), (['--network', 'mirror', '--auto-mirror'], 'mirror'),
+])
+@pytest.mark.parametrize('ready', [False, True])
+def test_package_sources_apply_to_this_install_only(monkeypatch, flags, mode, ready):
     url = 'https://mirror.example/simple'
-    module = types.SimpleNamespace(main=lambda: url)
-    monkeypatch.setitem(sys.modules, 'core.utils.pypi_autochoose', module)
     monkeypatch.setenv('PIP_INDEX_URL', 'placeholder')  # records the original state so teardown restores it
     monkeypatch.delenv('PIP_INDEX_URL')
+    monkeypatch.setattr(installer, 'torch_ready', lambda backend: ready)
+    monkeypatch.setattr(installer, 'torch_index', lambda backend: installer.TORCH_INDEX + '/cu128')
+    monkeypatch.setattr(installer, 'pip_has_custom_index', lambda: False)
     calls = []
-    monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k: calls.append(a))
-    assert installer.maybe_configure_mirror(True) is True
+    monkeypatch.setattr(installer, 'choose_sources', lambda *args: calls.append(args) or Sources(url, True))
+    # No `pip config set`: the user's pip configuration is untouched.
+    monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k: pytest.fail('nothing else may run'))
+    assert installer.choose_package_sources(installer.build_parser().parse_args(flags)) is True
     assert installer.os.environ['PIP_INDEX_URL'] == url
-    assert calls == []  # no `pip config set`: the user's pip configuration is untouched
-    source = (ROOT / 'core' / 'utils' / 'pypi_autochoose.py').read_text(encoding='utf-8')
-    assert 'pip", "config' not in source
+    # An installed PyTorch is not downloaded again, so its index is not tested.
+    assert calls == [(mode, None if ready else 'cu128', '2.8.0', False)]
 
 
-def test_auto_mirror_off_or_unreachable_leaves_index_alone(monkeypatch):
-    import sys, types
-    monkeypatch.setitem(sys.modules, 'core.utils.pypi_autochoose', types.SimpleNamespace(main=lambda: None))
-    monkeypatch.setenv('PIP_INDEX_URL', 'placeholder')  # records the original state so teardown restores it
-    monkeypatch.delenv('PIP_INDEX_URL')
-    installer.maybe_configure_mirror(False)
-    installer.maybe_configure_mirror(True)
-    assert 'PIP_INDEX_URL' not in installer.os.environ
+def test_official_sources_are_the_default(monkeypatch):
+    monkeypatch.setenv('PIP_INDEX_URL', 'https://own.example/simple')
+    monkeypatch.setattr(installer, 'choose_sources', lambda *args: pytest.fail('must not test the network'))
+    assert installer.choose_package_sources(installer.build_parser().parse_args([])) is False
+    assert installer.os.environ['PIP_INDEX_URL'] == 'https://own.example/simple'
 
+
+@pytest.mark.parametrize('listing,expected', [
+    ("global.index-url='https://own.example/simple'\n", True), (":env:.index-url='https://own.example'\n", True),
+    ("global.extra-index-url='https://own.example/simple'\n", False), ('', False),
+])
+def test_custom_pip_index_is_recognized(monkeypatch, listing, expected):
+    monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing))
+    assert installer.pip_has_custom_index() is expected
 
 def test_storage_report_lists_shared_models_without_writing(tmp_path, monkeypatch, capsys):
     hub = tmp_path / 'hf' / 'hub'
@@ -201,7 +213,7 @@ def test_storage_report_survives_ffmpeg_print_error(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(installer.os.environ, 'get', get)
     installer.print_storage_report()
     out = capsys.readouterr().out
-    assert 'FFmpeg: unavailable (cannot read env)' in out
+    assert 'FFmpeg: cannot read env' in out
 
 
 def _apple_silicon(monkeypatch, apple=True):
@@ -433,8 +445,7 @@ def test_health_check_auto_gpu_accepts_only_cu126_cu128(monkeypatch, capsys, bui
     assert installer.health_check(check_state=False, torch_backend='auto') == expected
     output = capsys.readouterr().out
     if not set(builds) <= {'cu126', 'cu128'}:
-        assert 'auto accepts only cu126/cu128' in output
-        assert f"detected builds: {', '.join(sorted(set(builds)))}" in output
+        assert f"({', '.join(sorted(set(builds)))}) is not cu126 or cu128" in output
 
 
 def test_health_check_requires_platform_qwen_package(monkeypatch, capsys):
@@ -509,8 +520,7 @@ def test_whisperx_audio_probe_result(monkeypatch, capsys, returncode):
     assert len(calls) == 1
     output = capsys.readouterr().out
     if returncode:
-        assert 'WhisperX audio runtime check failed' in output
-        assert 'managed FFmpeg installation' in output
+        assert 'WhisperX does not work' in output
         assert 'missing optional dependency' in output
     else:
         assert 'ERROR:' not in output
@@ -528,7 +538,7 @@ def test_whisperx_audio_probe_exception_is_an_error(monkeypatch, capsys, error):
     monkeypatch.setattr(installer.subprocess, 'run', probe)
     assert installer.health_check(check_state=True, torch_backend='cpu') == 1
     output = capsys.readouterr().out
-    assert 'WhisperX audio runtime check failed' in output
+    assert 'WhisperX does not work' in output
     assert str(error) in output
 
 
@@ -650,6 +660,7 @@ def test_setup_adds_missing_pip_without_pypi(monkeypatch, has_pip, has_ensurepip
     (False, True, ['official']), (True, True, ['mirror']), (True, False, ['mirror', 'official']),
 ])
 def test_torch_mirror_falls_back_to_the_official_index(monkeypatch, mirror, mirror_works, expected):
+    monkeypatch.setattr(installer.platform, 'system', lambda: 'Linux')
     used = []
 
     def pip(packages, retries, extra_args):
@@ -658,31 +669,8 @@ def test_torch_mirror_falls_back_to_the_official_index(monkeypatch, mirror, mirr
             raise subprocess.CalledProcessError(1, 'pip')
 
     monkeypatch.setattr(installer, 'pip_install', pip)
-    installer.install_torch_wheels(['torch==2.8.0'], f'{installer.TORCH_INDEX}/cu128', mirror)
+    installer.install_torch(force=True, backend='cu128', mirror=mirror)
     assert used == expected
-
-
-def test_mirror_speed_measures_a_pip_download(monkeypatch):
-    from core.utils import pypi_autochoose as chooser
-
-    def run(command, **kwargs):
-        assert command[1:4] == ['-m', 'pip', 'download']
-        if 'https://slow.example/simple' in command:
-            raise subprocess.TimeoutExpired(command, kwargs['timeout'])
-        return subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(chooser.subprocess, 'run', run)
-    assert chooser.test_mirror_speed('ok', 'https://mirror.example/simple')[1] < float('inf')
-    assert chooser.test_mirror_speed('no', 'https://slow.example/simple') == ('no', float('inf'))
-
-
-def test_official_pypi_does_not_select_the_torch_mirror(monkeypatch):
-    import sys
-    module = type('Chooser', (), {'main': staticmethod(lambda: 'https://pypi.org/simple')})
-    monkeypatch.setitem(sys.modules, 'core.utils.pypi_autochoose', module)
-    monkeypatch.setenv('PIP_INDEX_URL', 'placeholder')
-    assert installer.maybe_configure_mirror(True) is False
-
 
 def test_setup_forwards_launch_and_backend(monkeypatch):
     setup_spec = importlib.util.spec_from_file_location('setup_env', ROOT / 'setup_env.py')
@@ -690,10 +678,13 @@ def test_setup_forwards_launch_and_backend(monkeypatch):
     setup_spec.loader.exec_module(setup)
     calls = []
     monkeypatch.setattr(setup, 'run', lambda cmd, **kwargs: calls.append(cmd))
-    args = setup.build_parser().parse_args(['--torch-backend', 'cu126', '--launch'])
+    args = setup.build_parser().parse_args(['--torch-backend', 'cu126', '--network', 'ask', '--launch'])
     setup.run_installer(Path('/example/bin/python'), args)
     assert calls[0][calls[0].index('--torch-backend') + 1] == 'cu126'
+    assert calls[0][calls[0].index('--network') + 1] == 'ask'
     assert '--launch' in calls[0]
+    # installer.py accepts exactly what setup_env.py passes on.
+    assert installer.build_parser().parse_args(calls[0][2:]).network == 'ask'
     assert 'installer.py' == Path(calls[0][1]).name
 
 
@@ -929,7 +920,7 @@ def test_asr_install_summary_probe_failure_is_nonfatal(monkeypatch, tmp_path, ca
     monkeypatch.setitem(sys.modules, 'torch', SimpleNamespace(cuda=SimpleNamespace(is_available=unavailable)))
     installer.print_asr_summary()
     output = capsys.readouterr().out
-    assert 'Device information unavailable' in output
+    assert 'Device: unknown' in output
     assert 'Qwen3-ASR-1.7B' in output
 
 

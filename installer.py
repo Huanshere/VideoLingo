@@ -3,7 +3,7 @@
 This script is intentionally split from setup_env.py:
 - setup_env.py creates/selects the venv.
 - installer.py installs packages inside the selected venv.
-- OneKeyStart.bat installs on first run, then uses ``--quick-check`` before launch.
+- start.py installs on first run, then uses ``--quick-check`` before launch.
 
 The installer is stage-based and safe to rerun. Network-sensitive optional
 packages (Demucs, spaCy model downloads) warn instead of breaking the whole
@@ -34,19 +34,24 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from runtime_libraries import configure_ffmpeg, validate_ffmpeg
+
+from network_check import TORCH_INDEX, TORCH_MIRROR, choose_sources
+from runtime_libraries import configure_ffmpeg, configure_utf8_console, validate_ffmpeg
+from translations.translations import system_translate as t
 
 
 ROOT = Path(__file__).resolve().parent
 STATE_FILE = Path(sys.prefix) / ".videolingo-install.json"
 REQUIREMENTS = ROOT / "requirements.txt"
 
-TORCH_INDEX = "https://download.pytorch.org/whl"
-# Same layout as TORCH_INDEX; tried first when --auto-mirror finds PyPI slower than its mirror.
-TORCH_MIRROR = "https://mirror.nju.edu.cn/pytorch/whl"
-BOOTSTRAP_PACKAGES = ["requests", "rich", "ruamel.yaml", "InquirerPy", "packaging"]
-FILTERED_REQUIREMENTS = {"torch", "torchaudio", "torchvision"}
+BOOTSTRAP_PACKAGES = ["ruamel.yaml", "packaging"]
+TORCH_PACKAGES = ("torch", "torchaudio", "torchvision")
+WHISPERX_PAGE = "docs/pages/docs/whisperx-manual.en-US.md"
 DEMUCS_REQUIREMENT = "demucs>=4.1.0,<5"
+
+
+def warn(message: str) -> None:
+    print("  " + t("Warning: {message}").format(message=message))
 
 
 def run(cmd: list[str], retries: int = 0, env: dict[str, str] | None = None) -> None:
@@ -57,7 +62,8 @@ def run(cmd: list[str], retries: int = 0, env: dict[str, str] | None = None) -> 
             return
         if attempt < retries:
             delay = min(20, 3 * (attempt + 1))
-            print(f"  Command failed, retrying in {delay}s ({attempt + 1}/{retries})...")
+            print("  " + t("The command failed. Retrying in {seconds}s ({attempt}/{retries})...").format(
+                seconds=delay, attempt=attempt + 1, retries=retries))
             time.sleep(delay)
     raise subprocess.CalledProcessError(proc.returncode, cmd)
 
@@ -90,7 +96,7 @@ def soft_pip_install(packages: list[str], retries: int = 1, extra_args: list[str
         pip_install(packages, retries=retries, extra_args=extra_args)
         return True
     except Exception as exc:
-        print(f"  Warning: optional install failed: {exc}")
+        warn(t("This step failed and was skipped: {error}").format(error=exc))
         return False
 
 
@@ -119,8 +125,8 @@ def import_ok(module: str) -> bool:
 def requirements_hash() -> str:
     h = hashlib.sha256()
     h.update(REQUIREMENTS.read_bytes())
-    torch, torchvision = torch_versions()
-    h.update(f"torch={torch};torchvision={torchvision}\n".encode())
+    versions = torch_versions()
+    h.update(f"torch={versions['torch']};torchvision={versions['torchvision']}\n".encode())
     h.update(DEMUCS_REQUIREMENT.encode())
     return h.hexdigest()
 
@@ -163,7 +169,7 @@ def read_base_requirements() -> list[str]:
     reqs: list[str] = []
     for raw in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
         name = requirement_name(raw)
-        if not name or name in FILTERED_REQUIREMENTS:
+        if not name or name in TORCH_PACKAGES:
             continue
         reqs.append(raw.strip())
     return reqs
@@ -177,9 +183,10 @@ def intel_mac() -> bool:
     return platform.system() == "Darwin" and platform.machine() == "x86_64"
 
 
-def torch_versions() -> tuple[str, str]:
+def torch_versions() -> dict[str, str]:
     # PyTorch 2.2.x is the last wheel family published for Intel macOS.
-    return ("2.2.2", "0.17.2") if intel_mac() else ("2.8.0", "0.23.0")
+    torch, vision = ("2.2.2", "0.17.2") if intel_mac() else ("2.8.0", "0.23.0")
+    return dict(zip(TORCH_PACKAGES, (torch, torch, vision)))
 
 
 def qwen_asr_package() -> str:
@@ -194,15 +201,14 @@ def unsupported_platform() -> str | None:
     if intel_mac():
         return None
     if platform.machine() != "arm64":
-        return f"Unsupported macOS CPU architecture: {platform.machine()}"
+        return t("Unsupported Mac processor: {name}").format(name=platform.machine())
     release = platform.mac_ver()[0]
     try:
         major = int(release.split(".")[0])
     except ValueError:
         return None
     if major < 14:
-        return (f"Apple Silicon needs macOS 14 or newer: mlx (used by the default Qwen3-ASR engine) "
-                f"only ships macOS 14+ wheels, and this Mac runs macOS {release}.")
+        return t("Apple Silicon needs macOS 14 or newer for MLX, and this Mac runs macOS {release}.").format(release=release)
     return None
 
 
@@ -261,188 +267,187 @@ def remove_whisperx_for_mlx() -> None:
         return
     kept = required_by_other_packages(installed)
     removable = [name for name in installed if name not in kept]
-    print("  WhisperX cannot share an environment with the default MLX ASR on Apple Silicon "
-          "(huggingface-hub <1 vs >=1). Removing the WhisperX stack: " + ", ".join(removable))
+    print("  " + t("Removing WhisperX, which cannot share an environment with MLX on Apple Silicon: {packages}").format(
+        packages=", ".join(removable)))
     if kept:
-        print("  Keeping (required by other installed packages): " + ", ".join(sorted(kept)))
-    print("  To keep using WhisperX on this Mac, create a separate environment and follow "
-          "docs/pages/docs/whisperx-manual.en-US.md. This installer will not install WhisperX again.")
+        print("  " + t("Kept, because other packages need them: {packages}").format(packages=", ".join(sorted(kept))))
+    print("  " + t("To keep using WhisperX on this Mac, create a separate environment: {page}").format(page=WHISPERX_PAGE))
     if removable:
         run([sys.executable, "-m", "pip", "uninstall", "-y", *removable])
 
 
-def detect_nvidia_gpu() -> bool:
+def nvidia_smi() -> str | None:
+    """Output of nvidia-smi, or None without a working NVIDIA driver."""
     if platform.system() == "Darwin":
-        return False
+        return None
     try:
         result = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=10)
-        return result.returncode == 0
-    except Exception:
-        return False
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def detect_nvidia_gpu() -> bool:
+    return nvidia_smi() is not None
 
 
 def detect_cuda_version_from_smi() -> tuple[int, int] | None:
-    try:
-        result = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=10)
-        match = re.search(r"CUDA(?: UMD)? Version:\s*(\d+)\.(\d+)", result.stdout)
-        if match:
-            return int(match.group(1)), int(match.group(2))
-    except Exception:
-        pass
-    return None
+    match = re.search(r"CUDA(?: UMD)? Version:\s*(\d+)\.(\d+)", nvidia_smi() or "")
+    return (int(match.group(1)), int(match.group(2))) if match else None
 
 
 def detect_torch_index() -> str:
-    cuda_version = detect_cuda_version_from_smi()
-    tags = [
-        # PyTorch 2.8 wheels exist for CUDA 12.6/12.8; CUDA 13 drivers run them too.
-        ((12, 8), "cu128"),
-        ((12, 6), "cu126"),
-    ]
-    if cuda_version:
-        for minimum, tag in tags:
-            if cuda_version >= minimum:
-                return f"{TORCH_INDEX}/{tag}"
-    return f"{TORCH_INDEX}/cu126"
+    # PyTorch 2.8 wheels exist for CUDA 12.6/12.8; CUDA 13 drivers run them too.
+    tag = "cu128" if (detect_cuda_version_from_smi() or (0, 0)) >= (12, 8) else "cu126"
+    return f"{TORCH_INDEX}/{tag}"
+
+
+def torch_builds() -> set[str]:
+    """Build tags of the installed PyTorch packages; more than one means a mixed installation."""
+    return {(package_version(name) or "").partition("+")[2] or "cpu" for name in TORCH_PACKAGES}
+
+
+def torch_ready(backend: str) -> bool:
+    if backend == "auto":
+        expected = {"cu126", "cu128"} if platform.system() != "Darwin" and detect_nvidia_gpu() else {"cpu"}
+    else:
+        expected = {backend}
+    builds = torch_builds()
+    versions_ok = all(package_ok(name, version) for name, version in torch_versions().items())
+    return len(builds) == 1 and builds <= expected and versions_ok
+
+
+def torch_index(backend: str) -> str | None:
+    """Official wheel index for this machine; None on macOS, where PyTorch comes from PyPI."""
+    if platform.system() == "Darwin":
+        return None
+    if backend == "auto":
+        return detect_torch_index() if detect_nvidia_gpu() else f"{TORCH_INDEX}/cpu"
+    return f"{TORCH_INDEX}/{backend}"
+
+
+def step(number: int, title: str) -> None:
+    print(f"\n[{number}/5] {title}")
+
+
+def pip_has_custom_index() -> bool:
+    """The user chose an index in the environment or in pip's configuration."""
+    result = subprocess.run([sys.executable, "-m", "pip", "config", "list"], capture_output=True, text=True)
+    return ".index-url=" in result.stdout
+
+
+def choose_package_sources(args: argparse.Namespace) -> bool:
+    """Set the PyPI index for this install. Returns whether PyTorch should come from the mirror."""
+    step(1, t("Choose the package sources"))
+    mode = "auto" if args.auto_mirror and args.network == "direct" else args.network
+    if mode == "direct":
+        print("  " + t("Using the official sources. Add --network auto to compare them with mirrors."))
+        return False
+    needs_torch = args.force or not torch_ready(args.torch_backend)
+    index = torch_index(args.torch_backend) if needs_torch else None
+    sources = choose_sources(mode, index and index.rpartition("/")[2], torch_versions()["torch"], pip_has_custom_index())
+    if sources.pypi:
+        # Inherited by every pip child of this process; explicit --index-url (PyTorch) still wins.
+        os.environ["PIP_INDEX_URL"] = sources.pypi
+    return sources.torch_mirror
 
 
 def install_bootstrap() -> None:
-    print("\n[1/6] Bootstrap installer packages")
-    missing = [pkg for pkg in BOOTSTRAP_PACKAGES if package_version(pkg) is None]
-    if missing:
-        pip_install(missing)
-    else:
-        print("  Bootstrap packages already installed.")
-
-
-def maybe_configure_mirror(auto_mirror: bool) -> bool:
-    """Use the fastest PyPI index for this install only. Returns whether that is a mirror."""
-    if not auto_mirror:
-        return False
-    print("\n[2/6] Select PyPI mirror")
-    try:
-        from core.utils.pypi_autochoose import main as choose_mirror
-
-        url = choose_mirror()
-    except Exception as exc:
-        print(f"  Warning: mirror selection failed: {exc}")
-        return False
-    if url:
-        # Inherited by every pip child of this process; explicit --index-url (PyTorch) still wins.
-        os.environ["PIP_INDEX_URL"] = url
-        print(f"  Using {url} for this install only.")
-    return bool(url) and "//pypi.org/" not in url
-
-
-def install_torch_wheels(packages: list[str], index: str, mirror: bool) -> None:
-    if mirror:
-        url = index.replace(TORCH_INDEX, TORCH_MIRROR)
-        print(f"  Using PyTorch mirror: {url}")
-        if soft_pip_install(packages, retries=1, extra_args=["--index-url", url, "--force-reinstall"]):
-            return
-        print("  Falling back to the official PyTorch index.")
-    pip_install(packages, retries=3, extra_args=["--index-url", index, "--force-reinstall"])
+    step(2, t("Install the installer's own packages"))
+    pip_install([pkg for pkg in BOOTSTRAP_PACKAGES if package_version(pkg) is None])
 
 
 def install_torch(force: bool = False, backend: str = "auto", mirror: bool = False) -> None:
-    print("\n[3/6] Install PyTorch / torchaudio")
-    torch_version, vision_version = torch_versions()
-    gpu = (platform.system() != "Darwin" and detect_nvidia_gpu()) if backend == "auto" else backend != "cpu"
-    builds = {(package_version(name) or "").partition("+")[2] or "cpu" for name in ("torch", "torchaudio", "torchvision")}
-    expected = {backend} if backend != "auto" else ({"cu126", "cu128"} if gpu else {"cpu"})
-    gpu_build = len(builds) == 1 and builds <= expected
-    if not force and gpu_build and package_ok("torch", torch_version) and package_ok("torchaudio", torch_version) and package_ok("torchvision", vision_version):
-        print(f"  torch {package_version('torch')} and torchaudio {package_version('torchaudio')} already installed.")
+    step(3, t("Install PyTorch"))
+    if not force and torch_ready(backend):
+        installed = ", ".join(f"{name} {package_version(name)}" for name in TORCH_PACKAGES)
+        print("  " + t("Already installed: {packages}").format(packages=installed))
         return
-    packages = [f"torch=={torch_version}", f"torchaudio=={torch_version}", f"torchvision=={vision_version}"]
-    if gpu:
-        index = detect_torch_index() if backend == "auto" else f"{TORCH_INDEX}/{backend}"
-        print(f"  Using CUDA PyTorch index: {index}")
-        install_torch_wheels(packages, index, mirror)
-    else:
-        print("  No NVIDIA GPU detected. Installing CPU PyTorch wheels.")
-        if platform.system() == "Darwin":
-            pip_install(packages, retries=3, extra_args=["--force-reinstall"])
-        else:
-            install_torch_wheels(packages, f"{TORCH_INDEX}/cpu", mirror)
+    packages = [f"{name}=={version}" for name, version in torch_versions().items()]
+    index = torch_index(backend)
+    if index is None:
+        pip_install(packages, retries=3, extra_args=["--force-reinstall"])
+        return
+    if index.endswith("/cpu"):
+        print("  " + t("No NVIDIA GPU detected. Installing the CPU version."))
+    if mirror:
+        url = index.replace(TORCH_INDEX, TORCH_MIRROR)
+        if soft_pip_install(packages, retries=1, extra_args=["--index-url", url, "--force-reinstall"]):
+            return
+        print("  " + t("The mirror failed. Using the official source instead."))
+    pip_install(packages, retries=3, extra_args=["--index-url", index, "--force-reinstall"])
 
 
 def install_base_requirements(force: bool = False, upgrade: bool = False) -> None:
-    print("\n[4/6] Install base requirements")
+    step(4, t("Install the app dependencies"))
     remove_whisperx_for_mlx()
-    state = load_state()
     current_hash = requirements_hash()
-    previous_hash = state.get("requirements_hash")
-    if not force and not upgrade and previous_hash == current_hash and health_check(quiet=True, require_demucs=False, check_state=False) == 0:
-        print("  Environment already matches requirements hash; skipping base install.")
-        return
-    if not force and not upgrade and previous_hash is None and health_check(quiet=True, require_demucs=False, check_state=False) == 0:
-        print("  Packages are already healthy; writing fresh install state later.")
+    previous_hash = load_state().get("requirements_hash")
+    if not force and not upgrade and previous_hash in (None, current_hash) and health_check(quiet=True, check_state=False) == 0:
+        print("  " + t("Everything is already up to date."))
         return
     if previous_hash and previous_hash != current_hash:
-        print("  requirements.txt changed; syncing base requirements.")
+        print("  " + t("requirements.txt changed; updating the dependencies."))
         if package_version("videolingo") is not None:
             # The installed project metadata still lists the previous requirements
             # (e.g. whisperx, transformers<5); pip would print a resolver ERROR against
             # it while syncing. Re-register it first (--no-deps skips pip's conflict check).
-            refresh_project_metadata()
+            install_project_metadata()
     pip_install(read_base_requirements(), retries=3, extra_args=["--upgrade"])
 
 
-def install_spacy(force: bool = False) -> None:
-    print("\n[5/6] Install spaCy")
-    if not force and package_ok("spacy", "3.8."):
-        print(f"  spacy {package_version('spacy')} already installed.")
-        return
-    # Keep this flexible. Exact spaCy patch releases can disappear for a Python
-    # minor version, which made plain `pip install -r requirements.txt` brittle.
-    pip_install(["spacy>=3.8.7,<3.9"], retries=3)
-
-
 def install_demucs(force: bool = False, require: bool = False) -> None:
-    print("\n[6/6] Install Demucs (optional)")
-    from packaging.version import Version
-    if not force and package_version("demucs") is not None and Version("4.1.0") <= Version(package_version("demucs")) < Version("5") and import_ok("demucs.api"):
-        print(f"  demucs {package_version('demucs')} already installed.")
+    step(5, t("Install Demucs (optional, separates voice and background)"))
+    from packaging.requirements import Requirement
+    version = package_version("demucs")
+    if not force and version and Requirement(DEMUCS_REQUIREMENT).specifier.contains(version) and import_ok("demucs.api"):
+        print("  " + t("Already installed: {packages}").format(packages=f"demucs {version}"))
         return
     if intel_mac():
-        message = "Demucs is not installed automatically on Intel macOS: its sphn dependency has no x86_64 wheel. Vocal separation will be unavailable."
+        message = t("Demucs has no Intel Mac build (sphn has no x86_64 wheel). Vocal separation will be unavailable.")
         if require:
             raise RuntimeError(message)
-        print(f"  Warning: {message}")
+        warn(message)
         return
-    # Maintained Demucs separates inference and training dependencies. No git
-    # snapshot, no-deps installation, or torchaudio<2.2 workaround is needed.
     ok = soft_pip_install([DEMUCS_REQUIREMENT], retries=2, extra_args=["--upgrade"])
     if require and not ok:
-        raise RuntimeError("Demucs installation failed")
+        raise RuntimeError(t("Demucs could not be installed."))
 
 
-def refresh_project_metadata() -> bool:
+def install_project_metadata() -> bool:
     return soft_pip_install(["-e", str(ROOT)], retries=1, extra_args=["--no-deps"])
 
 
-def install_project_metadata() -> None:
-    print("\n[post] Register project metadata (no dependency resolution)")
-    refresh_project_metadata()
-
-
-def check_ffmpeg() -> bool:
-    print("\n[post] Prepare FFmpeg and ffprobe automatically")
+def prepare_ffmpeg() -> bool:
+    print("\n" + t("Prepare FFmpeg"))
     try:
         configure_ffmpeg(download=True, required=True)
         print("  " + validate_ffmpeg())
     except Exception as exc:
-        print(f"  ERROR: Automatic FFmpeg setup failed: {exc}. Check your connection and rerun installer.py.")
+        print("  " + t("ERROR: FFmpeg could not be set up: {error}. Check your connection and run the installer again.").format(error=exc))
         return False
     return True
 
 
+def read_config() -> dict:
+    """config.yaml, or an empty dict when it is unreadable."""
+    from ruamel.yaml import YAML
+    from ruamel.yaml.error import YAMLError
+    try:
+        config = YAML(typ="safe").load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    except (OSError, ValueError, YAMLError):
+        return {}
+    return config if isinstance(config, dict) else {}
+
+
+def whisper_config() -> dict:
+    whisper = read_config().get("whisper")
+    return whisper if isinstance(whisper, dict) else {}
+
+
 def whisperx_selected() -> bool:
     """A leftover optional package must not block the default Qwen install."""
-    from ruamel.yaml import YAML
-    config = YAML(typ="safe").load((ROOT / "config.yaml").read_text(encoding="utf-8"))
-    whisper = config.get("whisper", {})
+    whisper = whisper_config()
     return whisper.get("runtime", "local") == "local" and whisper.get("backend", "qwen") == "whisperx"
 
 
@@ -467,13 +472,9 @@ def _privileged_command(cmd: list[str]) -> list[str] | None:
 
 
 def install_linux_noto_fonts() -> None:
-    if platform.system() != "Linux":
+    if platform.system() != "Linux" or noto_cjk_font_available():
         return
-    print("\n[post] Check Linux Noto CJK fonts")
-    if noto_cjk_font_available():
-        print("  Noto CJK fonts already installed.")
-        return
-
+    print("\n" + t("Install the Noto CJK fonts for subtitles"))
     if os.path.exists("/etc/debian_version"):
         cmd = ["apt-get", "install", "-y", "fonts-noto-cjk"]
     elif shutil.which("dnf"):
@@ -483,21 +484,16 @@ def install_linux_noto_fonts() -> None:
     elif shutil.which("pacman"):
         cmd = ["pacman", "-S", "--noconfirm", "noto-fonts-cjk"]
     else:
-        print("  Warning: unsupported Linux distribution; please install Noto CJK fonts manually.")
-        return
-
-    cmd = _privileged_command(cmd)
-    if cmd is None:
-        print("  Warning: sudo not found; please install Noto CJK fonts manually.")
-        return
-
+        cmd = None
+    cmd = cmd and _privileged_command(cmd)
     try:
+        if cmd is None:
+            raise OSError("no supported package manager or sudo")
         run(cmd)
         if shutil.which("fc-cache"):
             subprocess.run(["fc-cache", "-f"], check=False)
-        print("  Noto CJK fonts installed.")
-    except Exception as exc:
-        print(f"  Warning: failed to install Noto CJK fonts automatically: {exc}")
+    except (OSError, subprocess.SubprocessError) as exc:
+        warn(t("The Noto CJK fonts could not be installed ({error}). Please install them yourself.").format(error=exc))
 
 
 def health_check(quiet: bool = False, require_demucs: bool = False, check_state: bool = True,
@@ -505,8 +501,8 @@ def health_check(quiet: bool = False, require_demucs: bool = False, check_state:
     errors: list[str] = []
     warnings: list[str] = []
     if sys.version_info[:2] != (3, 12):
-        errors.append("VideoLingo uses Python 3.12; rerun setup_env.py")
-    torch_version, vision_version = torch_versions()
+        errors.append(t("VideoLingo needs Python 3.12. Run setup_env.py."))
+    # requirements.txt also pins PyTorch, spaCy and the speech recognition of this platform.
     try:
         from packaging.requirements import Requirement
         for raw in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
@@ -516,61 +512,48 @@ def health_check(quiet: bool = False, require_demucs: bool = False, check_state:
             if req.marker and not req.marker.evaluate():
                 continue
             installed = package_version(req.name)
-            if installed is None or not req.specifier.contains(installed):
-                errors.append(f"unsatisfied requirement: {req} (installed: {installed})")
+            if installed is None:
+                errors.append(t("missing package: {name}").format(name=req.name))
+            elif not req.specifier.contains(installed):
+                errors.append(t("{name} {installed} is installed, but {required} is required").format(
+                    name=req.name, installed=installed, required=req.specifier))
     except ImportError:
-        errors.append("missing package: packaging")
-    state = load_state()
+        errors.append(t("missing package: {name}").format(name="packaging"))
     if check_state:
-        if state.get("requirements_hash") and state.get("requirements_hash") != requirements_hash():
-            errors.append("requirements changed since the last install; rerun installer.py")
-        elif not state.get("requirements_hash"):
-            errors.append("install state file is missing; rerun installer.py once to enable change detection")
-    required = {
-        "streamlit": None,
-        "openai": None,
-        "pandas": None,
-        "torch": torch_version,
-        "torchaudio": torch_version,
-        "torchvision": vision_version,
-        "spacy": "3.8.",
-        qwen_asr_package(): None,
-    }
-    for package, prefix in required.items():
-        version = package_version(package)
-        if version is None:
-            errors.append(f"missing package: {package}")
-        elif prefix and not version.split("+")[0].startswith(prefix):
-            errors.append(f"{package} version {version} does not match expected {prefix}*")
-    if require_demucs and package_version("demucs") is None:
-        errors.append("missing optional package required by flag: demucs")
-    elif package_version("demucs") is None:
-        warnings.append("demucs is not installed; vocal separation will be unavailable")
+        installed_hash = load_state().get("requirements_hash")
+        if not installed_hash:
+            errors.append(t("The last installation did not finish. Run installer.py."))
+        elif installed_hash != requirements_hash():
+            errors.append(t("The requirements changed since the last installation. Run installer.py."))
+    if package_version("demucs") is None:
+        if require_demucs:
+            errors.append(t("missing package: {name}").format(name="demucs"))
+        else:
+            warnings.append(t("Demucs is not installed; vocal separation is unavailable."))
     if platform.system() == "Linux" and not noto_cjk_font_available():
-        warnings.append("Noto CJK fonts are not installed; CJK subtitle burn-in may fail")
+        warnings.append(t("The Noto CJK fonts are not installed; Chinese, Japanese and Korean subtitles may not be burned in correctly."))
     try:
         configure_ffmpeg(required=True)
         if not errors and not quick:
             validate_ffmpeg()
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
-        errors.append(f"FFmpeg runtime check failed: {exc}")
-    builds = {(package_version(name) or "").partition("+")[2] or "cpu" for name in ("torch", "torchaudio", "torchvision")}
+        errors.append(t("FFmpeg does not work: {error}").format(error=exc))
+    builds = torch_builds()
     if len(builds) != 1:
-        errors.append("torch, torchaudio and torchvision must use the same CPU/CUDA build")
+        errors.append(t("torch, torchaudio and torchvision must be the same CPU or CUDA build."))
     if torch_backend == "auto":
-        if not quick and platform.system() != "Darwin" and detect_nvidia_gpu() and not builds <= {"cu126", "cu128"}:
-            errors.append("NVIDIA GPU detected: auto accepts only cu126/cu128 PyTorch builds; "
-                          f"detected builds: {', '.join(sorted(builds))}. Rerun installer.py")
+        if not quick and platform.system() != "Darwin" and not builds <= {"cu126", "cu128"} and detect_nvidia_gpu():
+            errors.append(t("An NVIDIA GPU was found, but the installed PyTorch build ({builds}) is not cu126 or cu128. Run installer.py.")
+                          .format(builds=", ".join(sorted(builds))))
     elif builds != {torch_backend}:
-        errors.append(f"PyTorch build does not match requested {torch_backend}")
+        errors.append(t("The installed PyTorch is not the requested {build} build.").format(build=torch_backend))
     if apple_silicon() and package_version("whisperx") is not None:
-        errors.append("whisperx is installed next to the MLX ASR stack (huggingface-hub <1 vs >=1); "
-                      "rerun installer.py to remove it and use a separate environment for WhisperX. "
-                      "The installer will not install WhisperX again; see "
-                      "docs/pages/docs/whisperx-manual.en-US.md")
+        errors.append(t("WhisperX cannot share an environment with the default speech recognition on Apple Silicon. "
+                        "Run installer.py to remove it, and use a separate environment for WhisperX: {page}").format(page=WHISPERX_PAGE))
     # Our WhisperX path uses CLI decoding and passes waveforms to pyannote.
     # TorchCodec's optional filename decoder need not load for this to work.
     if not errors and not quick and whisperx_selected():
+        problem = None
         try:
             probe = subprocess.run(
                 [sys.executable, "-c", "from runtime_libraries import check_whisperx_runtime; "
@@ -578,38 +561,31 @@ def health_check(quiet: bool = False, require_demucs: bool = False, check_state:
                 cwd=ROOT, capture_output=True, text=True, timeout=60,
             )
             if probe.returncode:
-                errors.append("WhisperX audio runtime check failed. Check the optional packages and "
-                              "managed FFmpeg installation; see docs/pages/docs/whisperx-manual.en-US.md.\n" + probe.stderr)
+                problem = probe.stderr
         except (OSError, subprocess.TimeoutExpired) as exc:
-            errors.append(f"WhisperX audio runtime check failed: {exc}")
+            problem = exc
+        if problem is not None:
+            errors.append(t("WhisperX does not work. Check its packages and FFmpeg ({page}): {error}").format(
+                page=WHISPERX_PAGE, error=problem))
     if not quiet:
-        print("\nEnvironment check")
-        for package in ["streamlit", "torch", "torchaudio", "spacy", qwen_asr_package(), "demucs"]:
-            print(f"  {package}: {package_version(package) or 'missing'}")
+        print("\n" + t("Environment check"))
+        for package in ("streamlit", "torch", "torchaudio", "spacy", qwen_asr_package(), "demucs"):
+            print(f"  {package}: {package_version(package) or t('missing')}")
         # WhisperX is not part of this install. Mention it only when a manual install is present.
         if package_version("whisperx"):
-            print(f"  whisperx: {package_version('whisperx')} (not part of this install)")
+            print(f"  whisperx: {package_version('whisperx')} " + t("(installed separately)"))
         for warning in warnings:
-            print(f"  WARN: {warning}")
+            warn(warning)
         for error in errors:
-            print(f"  ERROR: {error}")
+            print("  " + t("ERROR: {error}").format(error=error))
     return 1 if errors else 0
 
 
 def print_asr_summary() -> None:
     """Describe local Qwen settings without loading models or changing configuration."""
-    from ruamel.yaml import YAML
-    from ruamel.yaml.error import YAMLError
-
-    try:
-        config = YAML(typ="safe").load((ROOT / "config.yaml").read_text(encoding="utf-8"))
-        config = config if isinstance(config, dict) else {}
-    except (OSError, ValueError, YAMLError):
-        config = {}
-    whisper = config.get("whisper") or {}
-    size = str(whisper.get("qwen_model", "1.7b")).lower() if isinstance(whisper, dict) else "1.7b"
+    size = str(whisper_config().get("qwen_model", "1.7b")).lower()
     model = f"Qwen3-ASR-{size.upper()}" if size in ("0.6b", "1.7b") else "Qwen3-ASR-1.7B"
-    device, precision, note = "Device information unavailable", None, None
+    device, precision, note = t("unknown"), None, None
     try:
         if apple_silicon():
             device, precision = "Apple Silicon / MLX", "8-bit"
@@ -621,88 +597,76 @@ def print_asr_summary() -> None:
                 device = f"{properties.name} ({memory:.1f} GiB)"
                 precision = "BF16" if torch.cuda.is_bf16_supported() else "FP16"
                 if round(memory) < 8:
-                    note = "For limited GPU memory, Qwen3-ASR-0.6B is available in the model settings."
+                    note = t("For limited GPU memory, Qwen3-ASR-0.6B is available in the model settings.")
             else:
                 device, precision = "CPU", "FP32"
-                note = "CPU recognition is slow. Qwen3-ASR-0.6B is available in the model settings."
+                note = t("CPU recognition is slow. Qwen3-ASR-0.6B is available in the model settings.")
     except (ImportError, RuntimeError, OSError):
         pass  # An informational hardware probe must not fail an otherwise healthy install.
 
-    print("\nLocal ASR")
-    print(f"  Device: {device}")
-    print(f"  Model: {model}" + (f" ({precision})" if precision else ""))
-    print("  Aligner: Qwen3-ForcedAligner-0.6B")
+    print("\n" + t("Local speech recognition"))
+    print("  " + t("Device: {device}").format(device=device))
+    print("  " + t("Model: {model}").format(model=model + (f" ({precision})" if precision else "")))
+    print("  " + t("Aligner: {model}").format(model="Qwen3-ForcedAligner-0.6B"))
     if note:
         print("  " + note)
 
 
-
 def print_storage_report() -> None:
     """Read-only: where models and FFmpeg come from, so existing copies can be reused."""
-    print("\nStorage")
+    print("\n" + t("Storage"))
     try:
         from huggingface_hub import constants, scan_cache_dir
         cache = Path(constants.HF_HUB_CACHE)
-        if os.environ.get("HF_HUB_CACHE"):
-            source = "HF_HUB_CACHE"
-        elif os.environ.get("HUGGINGFACE_HUB_CACHE"):
-            source = "HUGGINGFACE_HUB_CACHE"
-        elif os.environ.get("HF_HOME"):
-            source = "HF_HOME"
-        else:
-            source = "default"
-        print(f"  Hugging Face model cache ({source}): {cache}")
+        source = next((name for name in ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "HF_HOME") if os.environ.get(name)), "default")
+        print("  " + t("Hugging Face model cache ({source}): {path}").format(source=source, path=cache))
         repos = sorted(scan_cache_dir(cache).repos, key=lambda r: r.repo_id) if cache.is_dir() else []
         for repo in repos:
             if repo.repo_type == "model" and repo.size_on_disk:
                 print(f"    {repo.repo_id}: {repo.size_on_disk / 1024 ** 3:.2f} GB")
         if not any(r.size_on_disk for r in repos):
-            print("    (empty) Models download here on first use. To share models that another tool "
-                  "already downloaded, set HF_HOME to that tool's cache folder.")
+            print("    " + t("(empty) Models download here on first use. To share models that another tool already "
+                             "downloaded, set HF_HOME to that tool's cache folder."))
     except Exception as exc:  # informational only
-        print(f"  Hugging Face model cache: unavailable ({exc})")
+        print("  " + t("Hugging Face model cache: unavailable ({error})").format(error=exc))
     try:
-        from ruamel.yaml import YAML
-        model_dir = (YAML(typ="safe").load((ROOT / "config.yaml").read_text(encoding="utf-8")) or {}).get("model_dir")
+        model_dir = read_config().get("model_dir")
         local = (ROOT / model_dir).resolve() if model_dir else None
         names = sorted(p.name for p in local.iterdir() if p.is_dir()) if local and local.is_dir() else []
-        print(f"  Local model folder (model_dir, checked first): {local} ({', '.join(names) or 'empty'})")
+        print("  " + t("Local model folder (model_dir, checked first): {path} ({content})").format(
+            path=local, content=", ".join(names) or t("empty")))
     except Exception:
         pass
     try:
         override = os.environ.get("VIDEOLINGO_FFMPEG_DIR")
-        print(f"  FFmpeg: {override + ' (VIDEOLINGO_FFMPEG_DIR)' if override else 'managed copy inside this environment'}")
+        print("  FFmpeg: " + (f"{override} (VIDEOLINGO_FFMPEG_DIR)" if override else t("managed copy inside this environment")))
     except Exception as exc:  # informational only; must not block post-install auto-start
-        print(f"  FFmpeg: unavailable ({exc})")
+        print(f"  FFmpeg: {exc}")
 
 
 def launch_streamlit() -> int:
-    env = os.environ.copy()
-    env["PYTHONWARNINGS"] = "ignore"
+    env = {**os.environ, "PYTHONWARNINGS": "ignore"}
     return subprocess.run([sys.executable, "-m", "streamlit", "run", "st.py"], cwd=ROOT, env=env).returncode
 
 
 def install_all(args: argparse.Namespace) -> int:
-    if sys.version_info[:2] != (3, 12):
-        print("ERROR: VideoLingo uses Python 3.12. Run setup_env.py first.")
-        return 1
     reason = unsupported_platform()
+    if sys.version_info[:2] != (3, 12):
+        reason = t("VideoLingo needs Python 3.12. Run setup_env.py.")
+    elif not reason and platform.system() == "Darwin" and args.torch_backend not in ("auto", "cpu"):
+        reason = t("macOS has no CUDA version of PyTorch.")
     if reason:
-        print(f"ERROR: {reason}")
+        print(t("ERROR: {error}").format(error=reason))
         return 1
-    if platform.system() == "Darwin" and args.torch_backend not in ("auto", "cpu"):
-        print("ERROR: macOS uses CPU or MLX; CUDA PyTorch builds are not available.")
-        return 1
+    torch_mirror = choose_package_sources(args)
     install_bootstrap()
-    mirror = maybe_configure_mirror(args.auto_mirror)
-    install_torch(force=args.force, backend=args.torch_backend, mirror=mirror)
+    install_torch(force=args.force, backend=args.torch_backend, mirror=torch_mirror)
     install_base_requirements(force=args.force, upgrade=args.upgrade)
-    install_spacy(force=args.force)
     if not args.skip_demucs:
         install_demucs(force=args.force or args.upgrade, require=args.require_demucs)
     install_project_metadata()
     install_linux_noto_fonts()
-    ffmpeg_ok = check_ffmpeg()
+    ffmpeg_ok = prepare_ffmpeg()
     status = health_check(require_demucs=args.require_demucs, check_state=False,
                           torch_backend=args.torch_backend)
     if not ffmpeg_ok or status != 0:
@@ -710,10 +674,33 @@ def install_all(args: argparse.Namespace) -> int:
     save_state()
     print_asr_summary()
     print_storage_report()
-    if args.launch:
-        return launch_streamlit()
-    print("\nInstall complete. Start with OneKeyStart.bat or: uv run start.py")
-    return 0
+    return launch_streamlit() if args.launch else 0
+
+
+# Options of an installation, shared with setup_env.py, which passes them on.
+INSTALL_FLAGS = {
+    "--force": "force reinstall staged packages",
+    "--upgrade": "refresh dependencies within requirements.txt compatibility bounds",
+    "--auto-mirror": "same as --network auto",
+    "--skip-demucs": "skip optional Demucs install",
+    "--require-demucs": "fail if Demucs cannot be installed",
+    "--launch": "launch Streamlit after a successful install",
+}
+
+
+def add_install_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--torch-backend", choices=("auto", "cpu", "cu126", "cu128"), default="auto",
+                        help="auto-detect on hosts; select explicitly for GPU-less image builds")
+    parser.add_argument("--network", choices=("direct", "mirror", "auto", "ask"), default="direct",
+                        help="package sources: official, mainland China mirrors, the faster ones, or test and ask")
+    for flag, description in INSTALL_FLAGS.items():
+        parser.add_argument(flag, action="store_true", help=description)
+
+
+def install_options(args: argparse.Namespace) -> list[str]:
+    """The command line that add_install_options() parsed into args."""
+    flags = [flag for flag in INSTALL_FLAGS if getattr(args, flag[2:].replace("-", "_"))]
+    return ["--torch-backend", args.torch_backend, "--network", args.network, *flags]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -721,35 +708,30 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--check", action="store_true", help="check environment health only")
     parser.add_argument("--quick-check", action="store_true",
                         help="check installed package versions, install state and FFmpeg files without runtime probes")
-    parser.add_argument("--torch-backend", choices=("auto", "cpu", "cu126", "cu128"), default="auto",
-                        help="auto-detect on hosts; select explicitly for GPU-less image builds")
     parser.add_argument("--quiet", action="store_true", help="quiet check output")
-    parser.add_argument("--force", action="store_true", help="force reinstall staged packages")
-    parser.add_argument("--upgrade", action="store_true", help="refresh dependencies within requirements.txt compatibility bounds")
-    parser.add_argument("--auto-mirror", action="store_true", help="use the fastest PyPI mirror for this install only")
-    parser.add_argument("--skip-demucs", action="store_true", help="skip optional Demucs install")
-    parser.add_argument("--require-demucs", action="store_true", help="fail if Demucs cannot be installed")
-    parser.add_argument("--launch", action="store_true", help="launch Streamlit after a successful install")
     parser.add_argument("--yes", action="store_true", help="accepted for non-interactive wrappers")
     parser.add_argument("--no-launch", action="store_true", help="compatibility alias; launching is opt-in")
+    add_install_options(parser)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
+    args = build_parser().parse_args(argv)
     if args.no_launch:
         args.launch = False
-    if args.quick_check:
-        return health_check(quiet=args.quiet, require_demucs=args.require_demucs,
-                            torch_backend=args.torch_backend, quick=True)
-    if args.check:
-        status = health_check(quiet=args.quiet, require_demucs=args.require_demucs, torch_backend=args.torch_backend)
-        if not args.quiet:
+    if args.quick_check or args.check:
+        status = health_check(quiet=args.quiet, require_demucs=args.require_demucs,
+                              torch_backend=args.torch_backend, quick=args.quick_check)
+        if args.check and not args.quick_check and not args.quiet:
             print_storage_report()
         return status
-    return install_all(args)
+    try:
+        return install_all(args)
+    except subprocess.CalledProcessError:
+        print("\n" + t("ERROR: {error}").format(error=t("A download or installation step failed. The messages above show why.")))
+        return 1
 
 
 if __name__ == "__main__":
+    configure_utf8_console()
     raise SystemExit(main())

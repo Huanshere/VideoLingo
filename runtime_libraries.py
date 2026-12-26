@@ -14,6 +14,13 @@ from pathlib import Path
 _dll_handles = []
 
 
+def configure_utf8_console():
+    """Print Unicode on Windows, line by line so that the output of child processes keeps its place."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
+
+
 def configure_ffmpeg(*, download=False, required=False):
     """Select the managed CLI pair, or an explicit VIDEOLINGO_FFMPEG_DIR.
 
