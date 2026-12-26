@@ -128,11 +128,11 @@ def test_auto_mirror_is_scoped_to_this_install(monkeypatch):
     monkeypatch.delenv('PIP_INDEX_URL')
     calls = []
     monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k: calls.append(a))
-    installer.maybe_configure_mirror(True)
+    assert installer.maybe_configure_mirror(True) is True
     assert installer.os.environ['PIP_INDEX_URL'] == url
     assert calls == []  # no `pip config set`: the user's pip configuration is untouched
     source = (ROOT / 'core' / 'utils' / 'pypi_autochoose.py').read_text(encoding='utf-8')
-    assert 'pip", "config' not in source and 'subprocess' not in source
+    assert 'pip", "config' not in source
 
 
 def test_auto_mirror_off_or_unreachable_leaves_index_alone(monkeypatch):
@@ -606,6 +606,7 @@ def test_setup_recreation_confirmation(monkeypatch, tmp_path, yes):
     removed, commands, prompts = [], [], []
     monkeypatch.setattr(setup.shutil, 'rmtree', lambda path, **kw: removed.append(path))
     monkeypatch.setattr(setup, 'run', lambda cmd, **kw: commands.append(cmd))
+    monkeypatch.setattr(setup, 'ensure_pip', lambda python: commands.append('pip'))
     def answer(prompt):
         assert not yes, '--yes must not prompt'
         prompts.append(prompt)
@@ -614,13 +615,73 @@ def test_setup_recreation_confirmation(monkeypatch, tmp_path, yes):
     if yes:
         assert setup.create_venv(tmp_path, yes=args.yes) == setup.venv_python(tmp_path)
         assert removed == [tmp_path]
-        assert commands == [['uv', 'venv', '--seed', '--python', setup.PYTHON_VERSION, str(tmp_path)]]
+        assert commands == [['uv', 'venv', '--python', setup.PYTHON_VERSION, str(tmp_path)], 'pip']
         assert not prompts
     else:
         with pytest.raises(SystemExit, match='Cancelled'):
             setup.create_venv(tmp_path, yes=args.yes)
         assert len(prompts) == 1
         assert not removed and not commands
+
+
+@pytest.mark.parametrize('has_pip,has_ensurepip,expected', [
+    (True, True, []), (False, True, ['ensurepip']), (False, False, ['ensurepip', 'uv']),
+])
+def test_setup_adds_missing_pip_without_pypi(monkeypatch, has_pip, has_ensurepip, expected):
+    setup_spec = importlib.util.spec_from_file_location('setup_env', ROOT / 'setup_env.py')
+    setup = importlib.util.module_from_spec(setup_spec)
+    setup_spec.loader.exec_module(setup)
+    used = []
+
+    def run(cmd, check=False, **kwargs):
+        if cmd[1:3] == ['-m', 'pip']:
+            return subprocess.CompletedProcess(cmd, 0 if has_pip else 1)
+        used.append('uv' if cmd[0] == 'uv' else cmd[2])
+        if cmd[0] != 'uv' and not has_ensurepip:
+            raise subprocess.CalledProcessError(1, cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(setup.subprocess, 'run', run)
+    setup.ensure_pip(Path('/example/bin/python'))
+    assert used == expected
+
+
+@pytest.mark.parametrize('mirror,mirror_works,expected', [
+    (False, True, ['official']), (True, True, ['mirror']), (True, False, ['mirror', 'official']),
+])
+def test_torch_mirror_falls_back_to_the_official_index(monkeypatch, mirror, mirror_works, expected):
+    used = []
+
+    def pip(packages, retries, extra_args):
+        used.append('mirror' if extra_args[1] == f'{installer.TORCH_MIRROR}/cu128' else 'official')
+        if used[-1] == 'mirror' and not mirror_works:
+            raise subprocess.CalledProcessError(1, 'pip')
+
+    monkeypatch.setattr(installer, 'pip_install', pip)
+    installer.install_torch_wheels(['torch==2.8.0'], f'{installer.TORCH_INDEX}/cu128', mirror)
+    assert used == expected
+
+
+def test_mirror_speed_measures_a_pip_download(monkeypatch):
+    from core.utils import pypi_autochoose as chooser
+
+    def run(command, **kwargs):
+        assert command[1:4] == ['-m', 'pip', 'download']
+        if 'https://slow.example/simple' in command:
+            raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(chooser.subprocess, 'run', run)
+    assert chooser.test_mirror_speed('ok', 'https://mirror.example/simple')[1] < float('inf')
+    assert chooser.test_mirror_speed('no', 'https://slow.example/simple') == ('no', float('inf'))
+
+
+def test_official_pypi_does_not_select_the_torch_mirror(monkeypatch):
+    import sys
+    module = type('Chooser', (), {'main': staticmethod(lambda: 'https://pypi.org/simple')})
+    monkeypatch.setitem(sys.modules, 'core.utils.pypi_autochoose', module)
+    monkeypatch.setenv('PIP_INDEX_URL', 'placeholder')
+    assert installer.maybe_configure_mirror(True) is False
 
 
 def test_setup_forwards_launch_and_backend(monkeypatch):

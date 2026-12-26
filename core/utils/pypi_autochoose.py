@@ -1,6 +1,8 @@
-import time
-import requests
 import os
+import subprocess
+import sys
+import tempfile
+import time
 import concurrent.futures
 from rich.console import Console
 from rich.table import Table
@@ -8,7 +10,7 @@ from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.panel import Panel
 
 MIRRORS = {
-    "Tsinghua Mirror": "https://mirrors.tuna.tsinghua.edu.cn/pypi/web/simple",
+    "Tsinghua Mirror": "https://pypi.tuna.tsinghua.edu.cn/simple",
     "PyPI Official": "https://pypi.org/simple"
 }
 
@@ -25,17 +27,20 @@ def get_optimal_thread_count():
         return 2
 
 def test_mirror_speed(name, url):
-    try:
+    """Milliseconds pip needs to download one 2 MB package, or inf if that fails or takes over 20 s.
+
+    A real download matters: PyPI serves files from another host, which can crawl while its index
+    is fast, and the Tsinghua mirror refuses file requests that do not come from an installer.
+    """
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        command = [sys.executable, "-m", "pip", "download", "pip", "--no-deps", "--no-cache-dir", "--retries", "0",
+                   "--timeout", "10", "--disable-pip-version-check", "--index-url", url, "--dest", folder]
         start_time = time.time()
-        response = requests.get(url, timeout=5)
-        end_time = time.time()
-        if response.status_code == 200:
-            speed = (end_time - start_time) * 1000 
-            return name, speed
-        else:
+        try:
+            subprocess.run(command, check=True, capture_output=True, timeout=20)
+        except (subprocess.SubprocessError, OSError):
             return name, float('inf')
-    except requests.RequestException:
-        return name, float('inf')
+        return name, (time.time() - start_time) * 1000
 
 def main():
     """Return the fastest reachable index URL, or None. Never writes pip configuration."""

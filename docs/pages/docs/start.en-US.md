@@ -152,6 +152,8 @@ uv run start.py
 
 To start it later, run `uv run start.py` again from the VideoLingo folder. Apple Silicon uses MLX; Intel Macs use CPU recognition. By default, Intel Mac dubbing uses the new voice without the original background sound.
 
+If PyPI or the official PyTorch index is slow from your network, use `uv run --no-project --python 3.12 setup_env.py --yes --auto-mirror` for the first install. It picks the faster of PyPI and the Tsinghua mirror; when the mirror wins, PyTorch is also downloaded from the Nanjing University mirror first. This applies to that install only.
+
 ![tutorial](./en_page.png)
 
 <a id="asr-runtime"></a>

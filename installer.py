@@ -42,6 +42,8 @@ STATE_FILE = Path(sys.prefix) / ".videolingo-install.json"
 REQUIREMENTS = ROOT / "requirements.txt"
 
 TORCH_INDEX = "https://download.pytorch.org/whl"
+# Same layout as TORCH_INDEX; tried first when --auto-mirror finds PyPI slower than its mirror.
+TORCH_MIRROR = "https://mirror.nju.edu.cn/pytorch/whl"
 BOOTSTRAP_PACKAGES = ["requests", "rich", "ruamel.yaml", "InquirerPy", "packaging"]
 FILTERED_REQUIREMENTS = {"torch", "torchaudio", "torchvision"}
 DEMUCS_REQUIREMENT = "demucs>=4.1.0,<5"
@@ -313,10 +315,10 @@ def install_bootstrap() -> None:
         print("  Bootstrap packages already installed.")
 
 
-def maybe_configure_mirror(auto_mirror: bool) -> None:
-    """Use the fastest PyPI mirror for this install only; pip's own config is never changed."""
+def maybe_configure_mirror(auto_mirror: bool) -> bool:
+    """Use the fastest PyPI index for this install only. Returns whether that is a mirror."""
     if not auto_mirror:
-        return
+        return False
     print("\n[2/6] Select PyPI mirror")
     try:
         from core.utils.pypi_autochoose import main as choose_mirror
@@ -324,14 +326,25 @@ def maybe_configure_mirror(auto_mirror: bool) -> None:
         url = choose_mirror()
     except Exception as exc:
         print(f"  Warning: mirror selection failed: {exc}")
-        return
+        return False
     if url:
         # Inherited by every pip child of this process; explicit --index-url (PyTorch) still wins.
         os.environ["PIP_INDEX_URL"] = url
         print(f"  Using {url} for this install only.")
+    return bool(url) and "//pypi.org/" not in url
 
 
-def install_torch(force: bool = False, backend: str = "auto") -> None:
+def install_torch_wheels(packages: list[str], index: str, mirror: bool) -> None:
+    if mirror:
+        url = index.replace(TORCH_INDEX, TORCH_MIRROR)
+        print(f"  Using PyTorch mirror: {url}")
+        if soft_pip_install(packages, retries=1, extra_args=["--index-url", url, "--force-reinstall"]):
+            return
+        print("  Falling back to the official PyTorch index.")
+    pip_install(packages, retries=3, extra_args=["--index-url", index, "--force-reinstall"])
+
+
+def install_torch(force: bool = False, backend: str = "auto", mirror: bool = False) -> None:
     print("\n[3/6] Install PyTorch / torchaudio")
     torch_version, vision_version = torch_versions()
     gpu = (platform.system() != "Darwin" and detect_nvidia_gpu()) if backend == "auto" else backend != "cpu"
@@ -345,11 +358,13 @@ def install_torch(force: bool = False, backend: str = "auto") -> None:
     if gpu:
         index = detect_torch_index() if backend == "auto" else f"{TORCH_INDEX}/{backend}"
         print(f"  Using CUDA PyTorch index: {index}")
-        pip_install(packages, retries=3, extra_args=["--index-url", index, "--force-reinstall"])
+        install_torch_wheels(packages, index, mirror)
     else:
         print("  No NVIDIA GPU detected. Installing CPU PyTorch wheels.")
-        extra = ["--index-url", f"{TORCH_INDEX}/cpu"] if platform.system() != "Darwin" else []
-        pip_install(packages, retries=3, extra_args=[*extra, "--force-reinstall"])
+        if platform.system() == "Darwin":
+            pip_install(packages, retries=3, extra_args=["--force-reinstall"])
+        else:
+            install_torch_wheels(packages, f"{TORCH_INDEX}/cpu", mirror)
 
 
 def install_base_requirements(force: bool = False, upgrade: bool = False) -> None:
@@ -679,8 +694,8 @@ def install_all(args: argparse.Namespace) -> int:
         print("ERROR: macOS uses CPU or MLX; CUDA PyTorch builds are not available.")
         return 1
     install_bootstrap()
-    maybe_configure_mirror(args.auto_mirror)
-    install_torch(force=args.force, backend=args.torch_backend)
+    mirror = maybe_configure_mirror(args.auto_mirror)
+    install_torch(force=args.force, backend=args.torch_backend, mirror=mirror)
     install_base_requirements(force=args.force, upgrade=args.upgrade)
     install_spacy(force=args.force)
     if not args.skip_demucs:

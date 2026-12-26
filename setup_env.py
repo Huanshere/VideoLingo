@@ -20,6 +20,8 @@ PYTHON_VERSION = "3.12"
 SCRIPT_DIR = Path(__file__).resolve().parent
 LOCAL_VENV = SCRIPT_DIR / ".venv"
 SHARED_VENV = Path.home() / ".venvs" / "videolingo"
+# Used by --auto-mirror until installer.py can compare the mirrors itself.
+BOOTSTRAP_MIRROR = "https://pypi.tuna.tsinghua.edu.cn/simple"
 
 
 def run(cmd: list[str], check: bool = True, **kwargs) -> subprocess.CompletedProcess:
@@ -97,12 +99,24 @@ def python_version_ok(python_exe: Path) -> bool:
     return f"Python {PYTHON_VERSION}." in (result.stdout or result.stderr)
 
 
+def ensure_pip(python_exe: Path) -> None:
+    """Add pip from the copy bundled with Python, so a slow or blocked PyPI cannot stop this step."""
+    if subprocess.run([str(python_exe), "-m", "pip", "--version"], capture_output=True).returncode == 0:
+        return
+    try:
+        run([str(python_exe), "-m", "ensurepip", "--upgrade", "--default-pip"])
+    except subprocess.CalledProcessError:
+        # Some Linux distributions ship Python without ensurepip.
+        run(["uv", "pip", "install", "--python", str(python_exe), "pip"])
+
+
 def create_venv(path: Path, yes: bool = False) -> Path:
     print(f"\n[2/3] Creating/reusing virtual environment: {path}")
     python_exe = venv_python(path)
     if python_version_ok(python_exe):
         result = subprocess.run([str(python_exe), "--version"], capture_output=True, text=True)
         print(f"  Reusing existing venv: {result.stdout.strip() or result.stderr.strip()}")
+        ensure_pip(python_exe)
         return python_exe
 
     if path.exists():
@@ -113,9 +127,10 @@ def create_venv(path: Path, yes: bool = False) -> Path:
         shutil.rmtree(path, ignore_errors=True)
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    run(["uv", "venv", "--seed", "--python", PYTHON_VERSION, str(path)], cwd=SCRIPT_DIR)
+    run(["uv", "venv", "--python", PYTHON_VERSION, str(path)], cwd=SCRIPT_DIR)
     if not python_version_ok(python_exe):
         raise SystemExit(f"ERROR: failed to create a Python {PYTHON_VERSION} virtual environment")
+    ensure_pip(python_exe)
     return python_exe
 
 
@@ -127,6 +142,7 @@ def run_installer(python_exe: Path, args: argparse.Namespace) -> None:
     cmd.extend(["--torch-backend", args.torch_backend])
     if args.auto_mirror:
         cmd.append("--auto-mirror")
+        env.setdefault("PIP_INDEX_URL", BOOTSTRAP_MIRROR)
     if args.force:
         cmd.append("--force")
     if args.upgrade:
