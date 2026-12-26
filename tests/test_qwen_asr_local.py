@@ -311,7 +311,7 @@ def test_degenerate_window_is_retried_in_shorter_windows(pipeline):
     pipeline["language"] = "zh"
 
     def asr(a, b, language):
-        if b - a > qwen.RETRY_WINDOW_SECONDS + 1:
+        if b - a > 60:
             return language, "谢谢大家。" * 300  # loops on the long window
         return language, ZH
     pipeline["asr"] = asr
@@ -342,6 +342,50 @@ def test_degenerate_short_window_retries_cover_the_clip(pipeline, seconds):
     assert second[0] == pytest.approx(first[1], abs=0.01)
     assert first[1] + second[1] == pytest.approx(seconds)
     assert [segment["text"] for segment in result["segments"]] == [ZH, ZH]
+
+
+@pytest.mark.parametrize("language", ["auto", "en"])
+def test_none_on_long_speech_retries_in_at_most_30_seconds(pipeline, language):
+    pipeline["language"] = language
+    pipeline["audio"]["raw.wav"] = ramp(68.7, RAW_BASE)
+    speech = "Here is a sentence that the model can hear on a shorter clip."
+    pipeline["asr"] = lambda a, b, lang: ("English", "None." if b - a > 30 else speech)
+
+    result = qwen.transcribe_audio("raw.wav", "raw.wav", 0, 68.7)
+    original, *retries = window_calls(pipeline)
+    assert original[1] == pytest.approx(68.7)
+    assert max(s for _, s, _ in retries) <= 30
+    assert sum(s for _, s, _ in retries) == pytest.approx(68.7)
+    assert [seg["text"] for seg in result["segments"]] == [speech] * len(retries)
+
+
+@pytest.mark.parametrize("answer", ["None.", ""])
+def test_other_retry_pieces_cannot_hide_missing_speech(pipeline, answer):
+    pipeline["audio"]["raw.wav"] = ramp(68.7, RAW_BASE)
+
+    def asr(a, b, language):
+        if language and a == 0:
+            return language, answer
+        return "English", "The rest of the transcript is long enough to mask the missing first part. " * 2
+
+    pipeline["asr"] = asr
+    with pytest.raises(ValueError, match="still degenerate after retrying"):
+        qwen.transcribe_audio("raw.wav", "raw.wav", 0, 68.7)
+    assert "align" not in pipeline["calls"]
+
+
+@pytest.mark.parametrize("answer", ["None.", ""])
+def test_short_answer_or_silence_in_a_retry_is_valid(pipeline, answer):
+    pipeline["audio"]["raw.wav"] = ramp(68.7, RAW_BASE)
+
+    def asr(a, b, language):
+        if b - a > 30:
+            return "English", "None."
+        return "English", answer if a < 20 else "The rest of this clip contains a whole sentence."
+
+    pipeline["asr"] = asr
+    result = qwen.transcribe_audio("raw.wav", "raw.wav", 0, 68.7)
+    assert (result["segments"][0]["text"] == "None.") == bool(answer)
 
 
 def test_still_degenerate_after_retry_fails_loudly(pipeline):
