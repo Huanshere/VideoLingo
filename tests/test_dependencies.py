@@ -680,15 +680,24 @@ def test_reference_audio_module_import_does_not_require_demucs(monkeypatch):
     assert callable(module.extract_refer_audio_main)
 
 
-def test_reference_audio_uses_raw_track_when_demucs_is_disabled(monkeypatch, tmp_path):
+def test_dubbing_keeps_the_background_when_demucs_is_off_for_recognition(monkeypatch, tmp_path):
+    import sys
+    from types import SimpleNamespace
     from core import _9_refer_audio as references
 
-    raw = tmp_path / "raw.mp3"
-    raw.write_bytes(b"audio")
-    monkeypatch.setattr(references, "_RAW_AUDIO_FILE", str(raw))
-    monkeypatch.setattr(references, "_VOCAL_AUDIO_FILE", str(tmp_path / "vocal.mp3"))
+    separated = []
+    (tmp_path / "1.wav").write_bytes(b"existing")
+    monkeypatch.setattr(references, "_AUDIO_REFERS_DIR", str(tmp_path))
+    monkeypatch.setattr(references, "find_spec", lambda name: object())
     monkeypatch.setattr(references, "load_key", lambda key: False)
-    assert references._reference_source_audio() == str(raw)
+    monkeypatch.setitem(sys.modules, "core.asr_backend.demucs_vl",
+                        SimpleNamespace(demucs_audio=lambda: separated.append(True)))
+
+    references.extract_refer_audio_main()
+
+    assert separated == [True]
+
+
 def test_mai_sidebar_adds_credentials_to_an_older_config(monkeypatch, tmp_path):
     from streamlit.testing.v1 import AppTest
     from core.utils import config_utils
