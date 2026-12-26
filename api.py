@@ -72,8 +72,7 @@ def subtitle_file(path):
 
 
 def prepare_input(source, existing, subtitles=None):
-    from core._1_ytdlp import (download_video_ytdlp, write_input_manifest,
-                              sanitize_filename, GENERATED_AUDIO_NAMES, GENERATED_VIDEO_NAMES)
+    from core._1_ytdlp import download_video_ytdlp, input_destination, write_input_manifest
     from core._2_import_subtitles import add_input_subtitles
     if OUTPUT.exists() and any(OUTPUT.iterdir()):
         if existing == "archive":
@@ -86,14 +85,9 @@ def prepare_input(source, existing, subtitles=None):
     elif Path(source).suffix.lower() == ".srt":
         subtitles = Path(source)
     else:
-        source = Path(source)
-        name = sanitize_filename(source.stem) + source.suffix.lower()
-        if name.lower() in GENERATED_AUDIO_NAMES | GENERATED_VIDEO_NAMES:
-            name = "input_" + name
-        destination = OUTPUT / name
+        destination, kind = input_destination(Path(source).name)
         shutil.copy2(source, destination)
-        kind = "video" if source.suffix.lower()[1:] in load_key("allowed_video_formats") else "audio"
-        write_input_manifest(str(destination), kind)
+        write_input_manifest(destination, kind)
     if subtitles:
         add_input_subtitles(subtitles.name, subtitles.read_bytes())
 

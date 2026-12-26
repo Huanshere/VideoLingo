@@ -12,10 +12,23 @@ yaml.preserve_quotes = True
 # load & update config
 # -----------------------
 
+def _read():
+    with open(CONFIG_PATH, 'r', encoding='utf-8') as file:
+        return yaml.load(file)
+
+def _write(data):
+    with open(CONFIG_PATH, 'w', encoding='utf-8') as file:
+        yaml.dump(data, file)
+
+def _set(section, path, value):
+    section[path.split('.')[-1]] = value
+    # Keep manual source-language changes atomic for UI and CLI callers.
+    if path == "whisper.language" and value != "auto":
+        section["detected_language"] = value
+
 def load_key(key):
     with lock:
-        with open(CONFIG_PATH, 'r', encoding='utf-8') as file:
-            data = yaml.load(file)
+        data = _read()
 
     keys = key.split('.')
     value = data
@@ -36,9 +49,7 @@ def load_key_or(key, default):
 def update_key(key, new_value, add_missing=False):
     """Set an existing key; add_missing=True also creates a new leaf (settings added after the user's config.yaml)."""
     with lock:
-        with open(CONFIG_PATH, 'r', encoding='utf-8') as file:
-            data = yaml.load(file)
-
+        data = _read()
         keys = key.split('.')
         current = data
         for k in keys[:-1]:
@@ -48,16 +59,25 @@ def update_key(key, new_value, add_missing=False):
                 return False
 
         if isinstance(current, dict) and (keys[-1] in current or add_missing):
-            current[keys[-1]] = new_value
-            # Keep manual source-language changes atomic for UI and CLI callers.
-            if key == "whisper.language" and new_value != "auto":
-                current["detected_language"] = new_value
-            with open(CONFIG_PATH, 'w', encoding='utf-8') as file:
-                yaml.dump(data, file)
+            _set(current, key, new_value)
+            _write(data)
             return True
         else:
             raise KeyError(f"Key '{keys[-1]}' not found in configuration")
-        
+
+def save_settings(values):
+    """Write {"section.key": value} together; sections that an older config.yaml does not have are created."""
+    with lock:
+        data = _read()
+        for path, value in values.items():
+            section = data
+            for name in path.split('.')[:-1]:
+                if not isinstance(section.get(name), dict):
+                    section[name] = {}
+                section = section[name]
+            _set(section, path, value)
+        _write(data)
+
 # basic utils
 def get_source_language():
     whisper = load_key("whisper")

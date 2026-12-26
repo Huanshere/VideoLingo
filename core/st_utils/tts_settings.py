@@ -1,4 +1,5 @@
 """Provider grouping without changing existing TTS method/config identifiers."""
+from core.utils.config_utils import save_settings
 
 PROVIDERS = {
     "OpenLux": ("openai_tts",),
@@ -48,28 +49,14 @@ def configured_keys(provider, method, load_key):
     return value, conflict
 
 
-def save_settings(values):
-    """Write `section.key` values; a section that an older config.yaml does not have is created."""
-    from core.utils import config_utils
-
-    with config_utils.lock:
-        with open(config_utils.CONFIG_PATH, encoding="utf-8") as file:
-            data = config_utils.yaml.load(file)
-        for path, value in values.items():
-            if "." not in path:
-                data[path] = value
-                continue
-            section, key = path.split(".")
-            if not isinstance(data.get(section), dict):
-                data[section] = {}
-            data[section][key] = value
-        with open(config_utils.CONFIG_PATH, "w", encoding="utf-8") as file:
-            config_utils.yaml.dump(data, file)
-
-
 def save_provider_key(provider, value):
     """Update legacy fields together; never migrate credentials on page render."""
     save_settings({path: value for path in KEY_PATHS[provider]})
+
+
+def is_openrouter_tts():
+    from core.utils.config_utils import load_key_or
+    return str(load_key_or("openai_tts.provider", "")).strip().lower() == "openrouter"
 
 
 def select_tts_method(labels):
@@ -80,7 +67,7 @@ def select_tts_method(labels):
     current = load_key("tts_method")
     provider = next((name for name, methods in PROVIDERS.items() if current in methods), None)
     if current == "openai_tts":
-        provider = "OpenRouter" if str(load_key_or("openai_tts.provider", "")).strip().lower() == "openrouter" else "OpenLux"
+        provider = "OpenRouter" if is_openrouter_tts() else "OpenLux"
     chosen = st.selectbox(t("TTS Provider"), list(PROVIDERS),
                           index=list(PROVIDERS).index(provider) if provider else None,
                           format_func=provider_label)
@@ -97,12 +84,10 @@ def select_tts_method(labels):
                                 format_func=lambda method: labels[method])
     if selected is None:
         return None
-    if chosen in ("OpenLux", "OpenRouter"):
-        active = "OpenRouter" if str(load_key_or("openai_tts.provider", "")).strip().lower() == "openrouter" else "OpenLux"
-        if chosen != active:
-            save_settings({"tts_method": "openai_tts",
-                           "openai_tts.provider": "openrouter" if chosen == "OpenRouter" else ""})
-            st.rerun()
+    if chosen in ("OpenLux", "OpenRouter") and chosen != provider:
+        save_settings({"tts_method": "openai_tts",
+                       "openai_tts.provider": "openrouter" if chosen == "OpenRouter" else ""})
+        st.rerun()
     if selected != current:
         update_key("tts_method", selected)
         st.rerun()

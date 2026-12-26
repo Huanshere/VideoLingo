@@ -1,32 +1,23 @@
 import os
 import shutil
 
+from core.utils.models import _AUDIO_DONE_MARKER, _AUDIO_SEGS_DIR
+
+DUBBING_FILES = (_AUDIO_DONE_MARKER, "output/dub.mp3", "output/normalized_dub.wav", "output/dub.srt",
+                 "output/dub_src.srt", "output/output_dub.mp4")
+
+
 def delete_dubbing_files():
-    files_to_delete = [
-        os.path.join("output", "dub.wav"),
-        os.path.join("output", "dub_src.srt"),
-        os.path.join("output", "output_dub.mp4")
-    ]
-    
-    for file_path in files_to_delete:
-        if os.path.exists(file_path):
-            try:
-                os.remove(file_path)
-                print(f"Deleted: {file_path}")
-            except Exception as e:
-                print(f"Error deleting {file_path}: {str(e)}")
-        else:
-            print(f"File not found: {file_path}")
-    
-    segs_folder = os.path.join("output", "audio", "segs")
-    if os.path.exists(segs_folder):
+    """Remove the results of the dubbing, so that it can run again."""
+    for path in DUBBING_FILES:
         try:
-            shutil.rmtree(segs_folder)
-            print(f"Deleted folder and contents: {segs_folder}")
-        except Exception as e:
-            print(f"Error deleting folder {segs_folder}: {str(e)}")
-    else:
-        print(f"Folder not found: {segs_folder}")
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            print(f"Error deleting {path}: {e}")
+    shutil.rmtree(_AUDIO_SEGS_DIR, ignore_errors=True)
+
 
 if __name__ == "__main__":
     delete_dubbing_files()
