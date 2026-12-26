@@ -51,7 +51,10 @@ def test_apply_llm_preset_updates_config_keys():
 
     updated.clear()
     assert apply_llm_preset("OpenRouter", fake_update) is True
-    assert updated == {"api.base_url": "https://openrouter.ai/api/v1"}
+    assert updated == {
+        "api.base_url": "https://openrouter.ai/api/v1",
+        "api.model": "openai/gpt-6-luna",
+    }
 
     updated.clear()
     assert apply_llm_preset(CUSTOM_PRESET, fake_update) is False
@@ -61,3 +64,34 @@ def test_apply_llm_preset_updates_config_keys():
 def test_brand_preset_labels_stay_untranslated():
     for name in LLM_PRESETS:
         assert llm_preset_label(name) == name
+
+
+def test_preset_does_not_overwrite_a_url_edited_by_hand(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    from core.utils import config_utils
+
+    config = {"api.base_url": "https://api.openlux.ai/v1", "api.model": "gpt-6-luna"}
+    monkeypatch.setattr(config_utils, "load_key", config.__getitem__)
+    monkeypatch.setattr(config_utils, "update_key", config.__setitem__)
+
+    def page():
+        from core.st_utils.llm_presets import select_llm_preset
+        select_llm_preset()
+
+    app = AppTest.from_function(page, default_timeout=60).run()
+    assert app.selectbox[0].value == "OpenLux"
+
+    config.update({"api.base_url": "http://localhost:11434/v1", "api.model": "my-model"})
+    app.run()
+    assert config == {"api.base_url": "http://localhost:11434/v1", "api.model": "my-model"}
+    assert app.selectbox[0].value == CUSTOM_PRESET
+
+    app.selectbox[0].select("OpenRouter").run()
+    assert config == {"api.base_url": "https://openrouter.ai/api/v1", "api.model": "openai/gpt-6-luna"}
+    assert app.selectbox[0].value == "OpenRouter"
+
+    app.selectbox[0].select(CUSTOM_PRESET).run()
+    assert config["api.base_url"] == "https://openrouter.ai/api/v1"
+    assert app.selectbox[0].value == CUSTOM_PRESET
+    assert not app.exception

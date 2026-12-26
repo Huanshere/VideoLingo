@@ -18,7 +18,7 @@ LLM_PRESETS = {
     },
     "OpenRouter": {
         "base_url": "https://openrouter.ai/api/v1",
-        "model": "",
+        "model": "openai/gpt-6-luna",
     },
 }
 
@@ -64,17 +64,22 @@ def select_llm_preset():
     from translations.translations import translate as t
     from core.utils.config_utils import load_key, update_key
 
+    widget = "llm_provider_preset"
+
+    def apply():
+        if apply_llm_preset(st.session_state[widget], update_key):
+            st.session_state.pop("_model_list", None)
+
+    # A preset is applied only when it is picked. If the URL was edited by hand since,
+    # the selector follows the URL instead of writing the old preset back.
     current = detect_llm_preset(load_key("api.base_url"))
-    chosen = st.selectbox(
+    if st.session_state.get(widget) not in (current, CUSTOM_PRESET):
+        st.session_state[widget] = current
+    return st.selectbox(
         t("LLM Provider"),
         options=PRESET_OPTIONS,
-        index=PRESET_OPTIONS.index(current),
         format_func=llm_preset_label,
         help=t("Optional preset to fill Base URL and model"),
-        key="llm_provider_preset",
+        key=widget,
+        on_change=apply,
     )
-    if chosen != current and chosen in LLM_PRESETS:
-        apply_llm_preset(chosen, update_key)
-        st.session_state.pop("_model_list", None)
-        st.rerun()
-    return chosen
