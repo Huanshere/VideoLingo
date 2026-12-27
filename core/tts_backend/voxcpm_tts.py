@@ -11,6 +11,7 @@ from pathlib import Path
 import requests
 from pydub import AudioSegment
 
+from core.utils import check_cancel
 from core.utils.config_utils import load_key_or
 DEFAULT_BASE_URL = "https://api.modelbest.cn/v1"
 DEFAULT_MODEL_ID = "VoxCPM2"
@@ -55,8 +56,10 @@ def _finalize_streamed_wav(wav_audio: bytes) -> bytes:
 def _iter_sse_events(response):
     """Yield JSON payloads from a Server-Sent Event response."""
     event_data = []
-    for raw_line in response.iter_lines(decode_unicode=True):
-        line = raw_line.decode("utf-8") if isinstance(raw_line, bytes) else raw_line
+    for raw_line in response.iter_lines():
+        check_cancel()
+        # Always UTF-8; requests assumes Latin-1 when the header names no charset.
+        line = raw_line.decode("utf-8", errors="replace")
         if not line:
             if event_data:
                 try:

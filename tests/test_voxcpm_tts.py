@@ -25,7 +25,7 @@ def _event(event_type, **payload):
 def _sse_lines(*events):
     lines = []
     for event in events:
-        lines.extend([event, ""])
+        lines.extend([event.encode(), b""])
     return lines
 
 
@@ -67,7 +67,7 @@ def test_uploaded_reference_audio_is_normalized_and_saved():
 def test_voxcpm_assembles_sse_wav_without_reference_audio(tmp_path, legacy):
     response = SimpleNamespace(
         status_code=200,
-        iter_lines=lambda decode_unicode: _sse_lines(
+        iter_lines=lambda: _sse_lines(
             _event("speech.audio.delta", audio=base64.b64encode(_streamed_wav_bytes()).decode()),
             _event("speech.audio.done"),
         ),
@@ -207,7 +207,7 @@ def test_voxcpm_voice_clone_prefers_uploaded_reference(tmp_path):
 def test_voxcpm_rejects_invalid_sse_audio(tmp_path):
     response = SimpleNamespace(
         status_code=200,
-        iter_lines=lambda decode_unicode: _sse_lines(_event("speech.audio.delta", audio="not base64")),
+        iter_lines=lambda: _sse_lines(_event("speech.audio.delta", audio="not base64")),
         close=Mock(),
     )
     settings = {"api_key": "test-key", "model_id": "VoxCPM2", "mode": "default"}
@@ -221,7 +221,7 @@ def test_voxcpm_rejects_invalid_sse_audio(tmp_path):
 def test_voxcpm_rejects_stream_without_done_event(tmp_path):
     response = SimpleNamespace(
         status_code=200,
-        iter_lines=lambda decode_unicode: _sse_lines(
+        iter_lines=lambda: _sse_lines(
             _event("speech.audio.delta", audio=base64.b64encode(_streamed_wav_bytes()).decode())
         ),
         close=Mock(),
@@ -238,7 +238,7 @@ def test_voxcpm_rejects_oversized_audio_response(tmp_path):
     oversized = b"x" * 32
     response = SimpleNamespace(
         status_code=200,
-        iter_lines=lambda decode_unicode: _sse_lines(
+        iter_lines=lambda: _sse_lines(
             _event("speech.audio.delta", audio=base64.b64encode(oversized).decode()),
             _event("speech.audio.done"),
         ),
@@ -250,6 +250,37 @@ def test_voxcpm_rejects_oversized_audio_response(tmp_path):
     ), patch.object(voxcpm.requests, "post", return_value=response):
         with pytest.raises(voxcpm.VoxCPMFatalError, match="100 MiB"):
             voxcpm.voxcpm_tts_for_videolingo("Hello", str(tmp_path / "out.wav"), 1, None)
+
+
+def test_sse_errors_are_read_as_utf8_without_a_charset_header():
+    response = voxcpm.requests.Response()
+    response.headers["Content-Type"] = "text/event-stream"
+    response.encoding = "ISO-8859-1"  # what requests assumes for this header
+    response.raw = io.BytesIO('data: {"type": "error", "error": "账户余额不足"}\n\n'.encode())
+    assert list(voxcpm._iter_sse_events(response)) == [{"type": "error", "error": "账户余额不足"}]
+
+
+def test_stop_ends_a_running_stream(monkeypatch):
+    from core.task_runner import StopTask
+
+    monkeypatch.setattr(voxcpm, "check_cancel", Mock(side_effect=[None, None, StopTask()]))
+    response = SimpleNamespace(iter_lines=lambda: _sse_lines(*[_event("speech.audio.delta", audio="AA==")] * 3))
+    events = voxcpm._iter_sse_events(response)
+    assert next(events)["type"] == "speech.audio.delta"
+    with pytest.raises(StopTask):
+        next(events)
+
+
+def test_stop_is_not_retried_as_a_failed_line(tmp_path, monkeypatch):
+    from core.task_runner import StopTask
+    from core.tts_backend import tts_main
+
+    speak = Mock(side_effect=StopTask())
+    monkeypatch.setattr(tts_main, "load_key", lambda key: "voxcpm")
+    monkeypatch.setattr(tts_main, "voxcpm_tts_for_videolingo", speak)
+    with pytest.raises(StopTask):
+        tts_main.tts_main("Hello there", str(tmp_path / "out.wav"), 1, None)
+    speak.assert_called_once()
 
 
 def test_voxcpm_does_not_retry_authentication_errors(tmp_path):

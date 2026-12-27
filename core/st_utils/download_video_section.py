@@ -34,20 +34,20 @@ def _inject_file_uploader_i18n():
         f"""
         <style>
         /* Title line */
-        .st-key-main_media_upload div[data-testid="stFileUploaderDropzoneInstructions"] > div > span:nth-of-type(1) {{
+        :is(.st-key-main_media_upload, .st-key-subtitle_upload) div[data-testid="stFileUploaderDropzoneInstructions"] > div > span:nth-of-type(1) {{
             font-size: 0 !important;
             line-height: 1.4;
         }}
-        .st-key-main_media_upload div[data-testid="stFileUploaderDropzoneInstructions"] > div > span:nth-of-type(1)::before {{
+        :is(.st-key-main_media_upload, .st-key-subtitle_upload) div[data-testid="stFileUploaderDropzoneInstructions"] > div > span:nth-of-type(1)::before {{
             content: "{drag_text}";
             font-size: 1rem;
         }}
         /* Sub line (limit + accepted formats) */
-        .st-key-main_media_upload div[data-testid="stFileUploaderDropzoneInstructions"] > div > span:nth-of-type(2) {{
+        :is(.st-key-main_media_upload, .st-key-subtitle_upload) div[data-testid="stFileUploaderDropzoneInstructions"] > div > span:nth-of-type(2) {{
             font-size: 0 !important;
             line-height: 1.4;
         }}
-        .st-key-main_media_upload div[data-testid="stFileUploaderDropzoneInstructions"] > div > span:nth-of-type(2)::before {{
+        :is(.st-key-main_media_upload, .st-key-subtitle_upload) div[data-testid="stFileUploaderDropzoneInstructions"] > div > span:nth-of-type(2)::before {{
             content: "{limit_text}";
             font-size: 0.8rem;
         }}
@@ -56,10 +56,10 @@ def _inject_file_uploader_i18n():
             content: "SRT";
         }}
         /* Browse files button */
-        .st-key-main_media_upload div[data-testid="stFileUploader"] button[kind="secondary"] {{
+        :is(.st-key-main_media_upload, .st-key-subtitle_upload) div[data-testid="stFileUploader"] button[kind="secondary"] {{
             font-size: 0 !important;
         }}
-        .st-key-main_media_upload div[data-testid="stFileUploader"] button[kind="secondary"]::before {{
+        :is(.st-key-main_media_upload, .st-key-subtitle_upload) div[data-testid="stFileUploader"] button[kind="secondary"]::before {{
             content: "{browse_text}";
             font-size: 0.875rem;
         }}

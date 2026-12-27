@@ -11,6 +11,7 @@ from core.tts_backend.edge_tts import edge_tts
 from core.tts_backend.sf_cosyvoice2 import cosyvoice_tts_for_videolingo
 from core.tts_backend.custom_tts import custom_tts
 from core.prompts import get_correct_text_prompt
+from core.task_runner import StopTask
 from core.tts_backend._302_f5tts import f5_tts_for_videolingo
 from core.tts_backend.voxcpm_tts import VoxCPMFatalError, voxcpm_tts_for_videolingo
 from core.utils import *
@@ -79,7 +80,7 @@ def tts_main(text, save_as, number, task_df):
                     silence.export(save_as, format="wav")
                     return
                 print(f"Attempt {attempt + 1} failed, retrying...")
-        except VoxCPMFatalError:
+        except (StopTask, VoxCPMFatalError):
             raise
         except Exception as e:
             if attempt == max_retries - 1:
