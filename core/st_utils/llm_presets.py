@@ -62,16 +62,18 @@ def select_llm_preset():
     """Render an optional LLM provider preset selector in the sidebar."""
     import streamlit as st
     from translations.translations import translate as t
-    from core.utils.config_utils import load_key, update_key
+    from core.utils.config_utils import load_key_or, save_settings
 
     widget = "llm_provider_preset"
 
     def apply():
-        apply_llm_preset(st.session_state[widget], update_key, load_key("api.base_url"))
+        settings = {}
+        if apply_llm_preset(st.session_state[widget], settings.__setitem__, load_key_or("api.base_url", "")):
+            save_settings(settings)  # together: the old key never meets the new URL
 
     # A preset is applied only when it is picked. If the URL was edited by hand since,
     # the selector follows the URL instead of writing the old preset back.
-    current = detect_llm_preset(load_key("api.base_url"))
+    current = detect_llm_preset(load_key_or("api.base_url", ""))
     if st.session_state.get(widget) not in (current, CUSTOM_PRESET):
         st.session_state[widget] = current
     return st.selectbox(

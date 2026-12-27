@@ -74,8 +74,8 @@ def test_preset_does_not_overwrite_a_url_edited_by_hand(monkeypatch):
     from core.utils import config_utils
 
     config = {"api.base_url": "https://api.openlux.ai/v1", "api.model": "gpt-6-luna"}
-    monkeypatch.setattr(config_utils, "load_key", config.__getitem__)
-    monkeypatch.setattr(config_utils, "update_key", config.__setitem__)
+    monkeypatch.setattr(config_utils, "load_key_or", config.get)
+    monkeypatch.setattr(config_utils, "save_settings", config.update)
 
     def page():
         from core.st_utils.llm_presets import select_llm_preset
@@ -98,6 +98,27 @@ def test_preset_does_not_overwrite_a_url_edited_by_hand(monkeypatch):
     assert config["api.base_url"] == "https://openrouter.ai/api/v1"
     assert app.selectbox[0].value == CUSTOM_PRESET
     assert not app.exception
+
+
+def test_preset_works_on_a_config_without_api_settings(monkeypatch, tmp_path):
+    from streamlit.testing.v1 import AppTest
+
+    from core.utils import config_utils
+
+    config = tmp_path / "config.yaml"
+    config.write_text("display_language: en\n", encoding="utf-8")
+    monkeypatch.setattr(config_utils, "CONFIG_PATH", str(config))
+
+    def page():
+        from core.st_utils.llm_presets import select_llm_preset
+        select_llm_preset()
+
+    app = AppTest.from_function(page, default_timeout=60).run()
+    assert app.selectbox[0].value == CUSTOM_PRESET
+    app.selectbox[0].select("OpenRouter").run()
+    assert not app.exception
+    assert config_utils.load_key("api") == {
+        "key": "", "base_url": "https://openrouter.ai/api/v1", "model": "openai/gpt-6-luna"}
 
 
 def test_same_service_keeps_its_key():
