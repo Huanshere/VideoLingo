@@ -1,4 +1,10 @@
 import json
+import os
+import re
+import subprocess
+import sys
+from functools import lru_cache
+from pathlib import Path
 
 DISPLAY_LANGUAGES = {
     "🇬🇧 English": "en",
@@ -99,8 +105,46 @@ def set_display_language(language):
 
 # Load the language file based on user selection
 def load_translations(language="en"):
-    with open(f'translations/{language}.json', 'r', encoding='utf-8') as file:
+    with open(Path(__file__).with_name(f'{language}.json'), 'r', encoding='utf-8') as file:
         return json.load(file)
+
+
+def _system_locale():
+    """Language tag of the operating system's user interface, e.g. zh_CN."""
+    if sys.platform == "win32":
+        import ctypes
+        import locale
+
+        return locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage())
+    if sys.platform == "darwin":
+        languages = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True).stdout
+        return next(iter(re.findall(r"[A-Za-z][\w-]+", languages)), None)
+    return next((os.environ[name] for name in ("LC_ALL", "LC_MESSAGES", "LANG") if os.environ.get(name)), None)
+
+
+@lru_cache(maxsize=None)
+def get_system_language():
+    """Display language for the setup scripts, which run before the app has a session or a choice."""
+    try:
+        # zh_CN.UTF-8 -> zh_CN; zh-Hans-CN -> zh-Hans
+        code = (os.environ.get("VIDEOLINGO_LANG") or _system_locale() or "").split(".")[0].split("@")[0]
+        script = re.match(r"zh[-_]han[st]", code, re.IGNORECASE)
+        return normalize_language_code(script.group() if script else code) or "en"
+    except Exception:
+        return "en"
+
+
+@lru_cache(maxsize=None)
+def _system_translations(language):
+    return load_translations(language)
+
+
+def system_translate(key):
+    """translate() for the setup scripts: follows the operating system, needs no installed package."""
+    try:
+        return _system_translations(get_system_language()).get(key, key)
+    except (OSError, ValueError):
+        return key
 
 # Function to fetch the translation
 def translate(key):

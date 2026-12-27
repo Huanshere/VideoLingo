@@ -31,6 +31,7 @@ from pathlib import Path
 import numpy as np
 from rich import print as rprint
 from core.utils import load_key, load_key_or, except_handler, check_cancel
+from core.utils.hf_models import fetch_model
 from core.asr_backend.speech_edges import trim_speech_windows
 
 SAMPLE_RATE = 16000
@@ -167,12 +168,12 @@ def resolve_engine(requested=None):
 
 
 def _model_source(repo_id):
-    """Prefer a complete local copy in model_dir (e.g. _model_cache/Qwen3-ASR-1.7B); else the HF cache/Hub."""
+    """Folder of the model: a copy in model_dir (e.g. _model_cache/Qwen3-ASR-1.7B), else the HF cache, else a download."""
     local = Path(load_key("model_dir")) / repo_id.split("/")[-1]
     if (local / "config.json").is_file():
         rprint(f"[green]Using local Qwen model: {local.resolve()}[/green]")
         return str(local.resolve())
-    return repo_id
+    return fetch_model(repo_id)
 
 
 def qwen_language(language):

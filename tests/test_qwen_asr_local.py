@@ -176,9 +176,10 @@ def test_configured_defaults_are_used(monkeypatch, platform_env):
 
 def test_model_source_prefers_complete_local_copy(monkeypatch, tmp_path):
     monkeypatch.setattr(qwen, "load_key", lambda key: str(tmp_path))
-    assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == "Qwen/Qwen3-ASR-1.7B"
+    monkeypatch.setattr(qwen, "fetch_model", lambda repo_id: "cache:" + repo_id)
+    assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == "cache:Qwen/Qwen3-ASR-1.7B"
     (tmp_path / "Qwen3-ASR-1.7B").mkdir()
-    assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == "Qwen/Qwen3-ASR-1.7B"
+    assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == "cache:Qwen/Qwen3-ASR-1.7B"
     (tmp_path / "Qwen3-ASR-1.7B" / "config.json").write_text("{}")
     assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == str((tmp_path / "Qwen3-ASR-1.7B").resolve())
 
