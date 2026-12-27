@@ -92,3 +92,62 @@ def test_stopping_the_task_ends_the_download(monkeypatch):
         models._download("Qwen/demo", models.MIRROR)
     assert process.code == -9
     assert (seen["HF_ENDPOINT"], seen["HF_HUB_DISABLE_XET"], seen["HF_HUB_ENABLE_HF_TRANSFER"]) == (models.MIRROR, "1", "0")
+
+
+@pytest.mark.parametrize("source", ["environment", "saved_login"])
+@pytest.mark.parametrize("official", [False, True])
+def test_only_official_hub_receives_credentials(tmp_path, monkeypatch, source, official):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    monkeypatch.setenv("HF_HOME", str(tmp_path))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setenv("HF_TOKEN_PATH", str(tmp_path / "token"))
+    monkeypatch.setenv("HF_HUB_DISABLE_IMPLICIT_TOKEN", "0")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("HUGGING_FACE_HUB_TOKEN", raising=False)
+    if source == "environment":
+        monkeypatch.setenv("HF_TOKEN", "hf_test_only")
+    else:
+        (tmp_path / "token").write_text("hf_test_only", encoding="utf-8")
+
+    requests = []
+    revision = "a" * 40
+
+    class Mirror(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append((self.path, "Authorization" in self.headers))
+            if "/tree/" in self.path:
+                body = json.dumps([{"type": "file", "path": "config.json", "size": 2, "oid": revision}]).encode()
+            elif self.path.startswith("/api/agent-harnesses"):
+                body = b"{}"
+            elif self.path.startswith("/api/"):
+                body = json.dumps({"id": "Qwen/demo", "sha": revision,
+                                   "siblings": [{"rfilename": "config.json"}]}).encode()
+            else:
+                body = b"{}"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Repo-Commit", revision)
+            self.send_header("ETag", '"demo"')
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        do_HEAD = do_GET
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Mirror) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            endpoint = f"http://127.0.0.1:{server.server_port}"
+            if official:
+                monkeypatch.setattr(models, "OFFICIAL", endpoint)
+            assert models._download("Qwen/demo", endpoint)
+        finally:
+            server.shutdown()
+            thread.join()
+    assert any(path.startswith("/api/") for path, _ in requests)
+    assert any(path.endswith("/config.json") for path, _ in requests)
+    assert any(authenticated for _, authenticated in requests) == official

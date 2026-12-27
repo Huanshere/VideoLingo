@@ -24,11 +24,12 @@ DOWNLOAD = """
 import sys
 from huggingface_hub import HfApi, snapshot_download
 repo = sys.argv[1]
-files = [item.rfilename for item in HfApi().model_info(repo).siblings]
+token = None if sys.argv[2] == "official" else False
+files = [item.rfilename for item in HfApi().model_info(repo, token=token).siblings]
 ignored = ["*.h5", "*.msgpack", "*.onnx", "*.ot", "language_model/*", "onnx/*"]
 if any(name.endswith(".safetensors") for name in files):
     ignored.append("pytorch_model*.bin")  # the same weights again
-snapshot_download(repo, ignore_patterns=ignored)
+snapshot_download(repo, ignore_patterns=ignored, token=token)
 """
 
 
@@ -79,10 +80,15 @@ def endpoints(repo_id):
 
 def _download(repo_id, endpoint):
     env = {**os.environ, "HF_ENDPOINT": endpoint}
-    if endpoint != OFFICIAL:
+    official = endpoint == OFFICIAL
+    if not official:
+        # A mirror must never inherit Hub credentials, including a saved CLI login.
+        env.pop("HF_TOKEN", None)
+        env.pop("HUGGING_FACE_HUB_TOKEN", None)
+        env["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
         env["HF_HUB_DISABLE_XET"] = "1"  # Xet asks huggingface.co itself for permission
         env["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
-    process = subprocess.Popen([sys.executable, "-c", DOWNLOAD, repo_id], env=env)
+    process = subprocess.Popen([sys.executable, "-c", DOWNLOAD, repo_id, "official" if official else "mirror"], env=env)
     try:
         while process.poll() is None:
             check_cancel()
