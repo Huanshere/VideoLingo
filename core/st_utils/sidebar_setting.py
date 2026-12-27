@@ -1,5 +1,5 @@
 import importlib.util
-import time
+import hashlib
 import streamlit as st
 from translations.translations import translate as t
 from core._1_ytdlp import is_audio_only_input
@@ -76,18 +76,23 @@ def recognition_languages(configured=None):
 def model_settings():
     """The model of the LLM: any name can be typed in, and the list of the service can be searched."""
     endpoint = normalize_base_url(load_key_or("api.base_url", ""))
+    account = (endpoint, hashlib.sha256(str(load_key_or("api.key", "")).encode()).digest())
+    cached = st.session_state.get("llm_models")
+    if not isinstance(cached, tuple) or cached[0] != account:
+        st.session_state.pop("llm_models", None)
     if st.button(t("Fetch Model List"), key="fetch_models", width="stretch"):
         try:
             with st.spinner(t("Fetching models...")):
                 fetched = list_models()
-            st.session_state["llm_models"] = (endpoint, fetched)
+            st.session_state["llm_models"] = (account, fetched)
             st.toast(t("Fetched {n} models").replace("{n}", str(len(fetched))), icon="✅")
         except Exception as e:
+            st.session_state.pop("llm_models", None)
             st.toast(t("Failed to fetch models, please check API Key and Base URL"), icon="❌")
             st.error(f"{type(e).__name__}: {str(e)[:300]}")
 
     cached = st.session_state.get("llm_models")
-    offered = cached[1] if isinstance(cached, tuple) and cached[0] == endpoint else ()
+    offered = cached[1] if cached else ()
     current = str(load_key_or("api.model", "") or "")
     models = list(dict.fromkeys(name for name in (current, *offered) if name))
     selected = st.selectbox(
@@ -99,7 +104,7 @@ def model_settings():
         st.rerun()
 
 def llm_settings():
-    config_input(t("API_KEY"), "api.key", placeholder=t("Enter your API key"))
+    config_input(t("API_KEY"), "api.key", placeholder=t("Enter your API key"), type="password")
     config_input(t("BASE_URL"), "api.base_url", help=t("Openai format, will add /v1/chat/completions automatically"))
     model_settings()
     if st.button("📡 " + t("Check API"), key="api", width="stretch"):
@@ -291,9 +296,9 @@ def check_api():
     """Returns (is_valid, error): one request without retries, never answered from the cache."""
     try:
         resp = ask_gpt.__wrapped__(
-            f"This is a test ({time.time():.0f}), response 'message':'success' in json format.",
+            "This is a test, response 'message':'success' in json format.",
             resp_type="json",
-            log_title="None",
+            use_cache=False,
         )
         if resp.get("message") == "success":
             return True, ""

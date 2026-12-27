@@ -122,10 +122,10 @@ def parse_json_response(resp_content):
 # ------------
 
 @except_handler("GPT request failed", retry=5)
-def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
+def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default", *, use_cache=True):
     get_api_key()  # a missing key is reported even when the answer is cached
     # check cache
-    cached = _load_cache(prompt, resp_type, log_title)
+    cached = _load_cache(prompt, resp_type, log_title) if use_cache else None
     if cached:
         rprint("use cache response")
         return cached
@@ -162,7 +162,8 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
             _save_cache(model, prompt, resp_content, resp_type, resp, log_title="error", message=valid_resp['message'])
             raise ValueError(f"❎ API response error: {valid_resp['message']}")
 
-    _save_cache(model, prompt, resp_content, resp_type, resp, log_title=log_title)
+    if use_cache:
+        _save_cache(model, prompt, resp_content, resp_type, resp, log_title=log_title)
     return resp
 
 

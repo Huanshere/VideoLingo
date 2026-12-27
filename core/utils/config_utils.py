@@ -1,6 +1,9 @@
 from ruamel.yaml import YAML
 import copy
 import os
+from pathlib import Path
+import tempfile
+import shutil
 import threading
 import unicodedata
 
@@ -30,9 +33,17 @@ def _read_cached():
 
 def _write(data):
     global _parsed
-    _parsed = (None, None)
-    with open(CONFIG_PATH, 'w', encoding='utf-8') as file:
-        yaml.dump(data, file)
+    target = Path(CONFIG_PATH).resolve()
+    fd, name = tempfile.mkstemp(dir=target.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as output:
+            yaml.dump(data, output)
+        shutil.copymode(target, temporary)
+        os.replace(temporary, target)
+        _parsed = (None, None)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 def _set(section, path, value):
     section[path.split('.')[-1]] = value

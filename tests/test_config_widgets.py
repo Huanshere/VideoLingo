@@ -151,6 +151,22 @@ def test_model_box_lists_searches_and_accepts_any_name(monkeypatch, tmp_path):
     app.run()
     assert app.selectbox[0].options == ["typed-by-hand"]
 
+    app.button[0].click().run()
+    assert "model-b" in app.selectbox[0].options
     config_utils.update_key("api.key", "wrong")
+    app.run()
+    assert app.selectbox[0].options == ["typed-by-hand"]
     app.button[0].click().run()
     assert "401 invalid key" in app.error[0].value
+
+
+def test_config_dump_failure_keeps_original(config, monkeypatch):
+    before = config.read_bytes()
+    def interrupted(data, output):
+        output.write('partial')
+        raise OSError('interrupted')
+    monkeypatch.setattr(config_utils.yaml, 'dump', interrupted)
+    with pytest.raises(OSError, match='interrupted'):
+        config_utils.save_settings({'known': 'new'})
+    assert config.read_bytes() == before
+    assert list(config.parent.iterdir()) == [config]
