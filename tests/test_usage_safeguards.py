@@ -91,7 +91,9 @@ def llm(tmp_path, monkeypatch):
                         lambda key: state['base_url'] if key == 'api.base_url' else config[key])
     monkeypatch.setattr(ask_gpt_module, 'load_key_or',
                         lambda key, default: state['limit'] if key == 'api.max_total_tokens' else default)
-    return state
+    ask_gpt_module._client.cache_clear()  # clients are kept between requests
+    yield state
+    ask_gpt_module._client.cache_clear()
 
 
 def test_limit_stops_new_requests_but_serves_cached_replies(llm):
