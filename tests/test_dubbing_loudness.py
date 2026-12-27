@@ -165,6 +165,8 @@ def test_original_volume_only_changes_the_requested_track(tmp_path, monkeypatch,
     if separated:
         assert low[1] == pytest.approx(off[1], rel=0.06)
         assert off[1] > 0.001
+        music[:1200].export(merge._BACKGROUND_AUDIO_FILE, format='mp3').close()
+        assert levels(15)[2] >= low[2] * 0.9
     else:
         assert off[1] < 0.001 < low[1]
         assert high[1] == pytest.approx(2 * low[1], rel=0.06)

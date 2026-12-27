@@ -84,7 +84,7 @@ def merge_video_audio():
     audio_filter = None
     audio = '1:a'
     if has_background:
-        audio_filter = '[1:a][2:a]amix=inputs=2:duration=first:dropout_transition=3[a]'
+        audio_filter = '[1:a][2:a]amix=inputs=2:duration=longest:dropout_transition=3[a]'
         audio = '[a]'
     elif not original_volume:
         rprint('[yellow]Original background audio is unavailable; exporting the dubbed voice alone.[/yellow]')
