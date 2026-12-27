@@ -67,6 +67,26 @@ def test_sovits_network_failure_is_not_ready(monkeypatch):
     assert ready() is False
 
 
+def test_whisperx_uses_the_settings_of_the_run():
+    from core.asr_backend.whisper_models import BELLE, effective_model
+
+    class Resolved(Exception):
+        pass
+
+    def resolve(name, model_dir):
+        raise Resolved(name)
+
+    transcribe = functions('core/asr_backend/whisperX_local.py', ['transcribe_audio'], {
+        'except_handler': lambda message: lambda function: function, 'rprint': lambda *args: None,
+        'torch': types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: False)),
+        'load_key': lambda key: pytest.fail('the settings may have changed since the run started'),
+        'BELLE': BELLE, 'effective_model': effective_model, 'MODEL_DIR': '', 'Path': Path,
+        'resolve_whisper_model': resolve,
+    })['transcribe_audio']
+    with pytest.raises(Resolved, match='^small$'):
+        transcribe('raw', 'vocal', 0, 1, whisper={'language': 'en', 'model': 'small'})
+
+
 @pytest.mark.parametrize('mode', ['global', 'project', 'repo_leaf', 'missing', 'partial', 'direct'])
 def test_cache_resolution_offline_first(tmp_path, monkeypatch, mode):
     namespace = functions('core/asr_backend/whisperX_local.py',

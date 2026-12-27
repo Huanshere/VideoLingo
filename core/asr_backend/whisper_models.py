@@ -5,6 +5,7 @@ exist right now; it runs only when the user clicks the button in the sidebar.
 """
 
 import os
+import re
 
 import requests
 
@@ -24,8 +25,10 @@ SEARCHES = (
 
 def english_only(name):
     """OpenAI's .en models and the official Distil-Whisper. Others may distil a model for any language."""
-    owner, _, leaf = name.lower().rpartition("/")
-    return leaf.endswith(".en") or ("distil" in leaf and owner in ("", "systran", "distil-whisper"))
+    name = name.lower()
+    return bool(re.search(r"\.en(?![a-z0-9])", re.split(r"[/\\]", name)[-1])
+                or re.fullmatch(r"distil-(small|medium|large).*", name)  # short names of faster-whisper
+                or re.match(r"(systran|distil-whisper)/.*distil", name))
 
 
 def usable(name, language):

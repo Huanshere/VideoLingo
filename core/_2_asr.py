@@ -43,7 +43,8 @@ def transcribe():
     if runtime == "local" and local_backend(load_key("whisper")) == "whisperx":
         from importlib.util import find_spec
         if find_spec("whisperx") is None:
-            raise RuntimeError(WHISPERX_NOT_INSTALLED)
+            from installer import whisperx_unsupported
+            raise RuntimeError(whisperx_unsupported() or WHISPERX_NOT_INSTALLED)
     if runtime == "mai":
         from core.asr_backend.mai_asr import configured_credentials
         configured_credentials()
@@ -85,7 +86,9 @@ def transcribe():
         from core.asr_backend.qwen_asr_local import transcribe_audio as ts
         rprint(f"[cyan]🎤 Transcribing audio with local Qwen3-ASR {whisper['qwen_model']} + ForcedAligner...[/cyan]")
     elif runtime == "local":
-        from core.asr_backend.whisperX_local import transcribe_audio as ts
+        from functools import partial
+        from core.asr_backend.whisperX_local import transcribe_audio
+        ts = partial(transcribe_audio, whisper=whisper)  # the sidebar can change the model during a run
         rprint("[cyan]🎤 Transcribing audio with local WhisperX...[/cyan]")
     elif runtime == "elevenlabs":
         from core.asr_backend.elevenlabs_asr import transcribe_audio_elevenlabs as ts

@@ -160,7 +160,8 @@ class LocalBackendTests(unittest.TestCase):
 
     def test_whisperx_backend_keeps_original_path(self):
         qwen, whisperx, identity, engine = self.run_local({"backend": "whisperx", "qwen_model": "0.6b"})
-        whisperx.assert_called_once_with(asr._RAW_AUDIO_FILE, asr._RAW_AUDIO_FILE, 0, 1)
+        # Every clip gets the settings of the cache key, whatever the sidebar changes meanwhile.
+        whisperx.assert_called_once_with(asr._RAW_AUDIO_FILE, asr._RAW_AUDIO_FILE, 0, 1, whisper=identity)
         qwen.assert_not_called()
         engine.assert_not_called()
         self.assertEqual(identity["backend"], "whisperx")
