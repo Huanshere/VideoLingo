@@ -1,8 +1,10 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from core.audio_cache import audio_seconds
 import os
 import re
 from pydub import AudioSegment
 
-from core.asr_backend.audio_preprocess import get_audio_duration
 from core.tts_backend.gpt_sovits_tts import gpt_sovits_tts_for_videolingo
 from core.tts_backend.sf_fishtts import siliconflow_fish_tts_for_videolingo
 from core.tts_backend.openai_tts import openai_tts
@@ -24,6 +26,20 @@ def clean_text_for_tts(text):
     return text.strip()
 
 def tts_main(text, save_as, number, task_df):
+    target = Path(save_as)
+    if audio_seconds(target) > 0:
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent) as folder:
+        pending = Path(folder) / target.name
+        _generate(text, str(pending), number, task_df)
+        check_cancel()
+        if not audio_seconds(pending):
+            raise ValueError("Invalid synthesized audio")
+        os.replace(pending, target)
+
+
+def _generate(text, save_as, number, task_df):
     text = clean_text_for_tts(text)
     # Check if text is empty or single character, single character voiceovers are prone to bugs
     cleaned_text = re.sub(r'[^\w\s]', '', text).strip()
@@ -33,10 +49,6 @@ def tts_main(text, save_as, number, task_df):
         rprint(f"Created silent audio for empty/single-char text: {save_as}")
         return
     
-    # Skip if file exists
-    if os.path.exists(save_as):
-        return
-    
     print(f"Generating <{text}...>")
     TTS_METHOD = load_key("tts_method")
     
@@ -44,6 +56,7 @@ def tts_main(text, save_as, number, task_df):
     for attempt in range(max_retries):
         check_cancel()  # not every service checks it before a paid request
         try:
+            Path(save_as).unlink(missing_ok=True)
             if attempt >= max_retries - 1 and TTS_METHOD != 'voxcpm':
                 print("Asking GPT to correct text...")
                 correct_text = ask_gpt(get_correct_text_prompt(text),resp_type="json", log_title='tts_correct_text')
@@ -68,7 +81,7 @@ def tts_main(text, save_as, number, task_df):
                 voxcpm_tts_for_videolingo(text, save_as, number, task_df)
                 
             # Check generated audio duration
-            duration = get_audio_duration(save_as)
+            duration = audio_seconds(save_as)
             if duration > 0:
                 break
             else:

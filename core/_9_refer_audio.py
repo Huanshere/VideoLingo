@@ -1,5 +1,6 @@
 import os
 from importlib.util import find_spec
+from core.audio_cache import valid_reference
 from rich.panel import Panel
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
@@ -39,7 +40,9 @@ def extract_refer_audio_main():
         reference_audio = _RAW_AUDIO_FILE
     # An interrupted extraction leaves the later lines without their speaker, so look for every file
     df = pd.read_excel(_8_1_AUDIO_TASK)
-    df = df[[not os.path.exists(os.path.join(_AUDIO_REFERS_DIR, f"{number}.wav")) for number in df['number']]]
+    missing = [not valid_reference(os.path.join(_AUDIO_REFERS_DIR, f"{row.number}.wav"), row)
+               for row in df.itertuples(index=False)]
+    df = df.loc[missing]
     if df.empty:
         rprint(Panel("Reference audio already exists, skipping extraction", title="Info", border_style="blue"))
         return

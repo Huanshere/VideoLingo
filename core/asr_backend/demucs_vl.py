@@ -1,3 +1,4 @@
+from core.audio_cache import valid_stems
 import os
 import subprocess
 import tempfile
@@ -90,7 +91,7 @@ def separate_in_chunks(separator, pcm_file, pcm_channels, samplerate, channels, 
         gc.collect()
 
 def demucs_audio():
-    if os.path.exists(_VOCAL_AUDIO_FILE) and os.path.exists(_BACKGROUND_AUDIO_FILE):
+    if valid_stems(_RAW_AUDIO_FILE, _VOCAL_AUDIO_FILE, _BACKGROUND_AUDIO_FILE):
         rprint(f"[yellow]⚠️ {_VOCAL_AUDIO_FILE} and {_BACKGROUND_AUDIO_FILE} already exist, skip Demucs processing.[/yellow]")
         return
     
@@ -119,6 +120,8 @@ def demucs_audio():
                     writer.close()
         for writer in (vocal_writer, background_writer):
             writer.close()
+        if not valid_stems(_RAW_AUDIO_FILE, vocal_file, background_file):
+            raise ValueError("Incomplete audio separation")
         os.replace(vocal_file, _VOCAL_AUDIO_FILE)
         os.replace(background_file, _BACKGROUND_AUDIO_FILE)
     
