@@ -69,6 +69,7 @@ def test_official_deepseek_thinking_parameter_is_configurable(monkeypatch):
         'thinking': {'type': 'disabled'}
     }
     assert ask_gpt_module._deepseek_extra_body('https://openrouter.ai/api/v1') is None
+    assert ask_gpt_module._deepseek_extra_body('https://proxy.example/api.deepseek.com/v1') is None
 
 
 @pytest.fixture
@@ -117,6 +118,24 @@ def test_rejected_replies_count_towards_the_limit(llm, monkeypatch):
     with pytest.raises(NonRetryableError):
         ask_gpt_module.ask_gpt('one', resp_type='json')
     assert len(llm['sent']) == 3
+
+
+def test_connection_check_is_not_part_of_a_video(llm, tmp_path):
+    llm['limit'] = 100
+    ask_gpt_module.ask_gpt('one')
+    counted = (tmp_path / 'log' / 'usage.json').read_text()
+    assert ask_gpt_module.ask_gpt.__wrapped__('ping', use_cache=False) == llm['reply']
+    assert (tmp_path / 'log' / 'usage.json').read_text() == counted
+
+
+def test_a_paid_reply_is_not_requested_again_when_usage_cannot_be_saved(llm, monkeypatch):
+    def full_disk(*args):
+        raise OSError('No space left on device')
+
+    monkeypatch.setattr(ask_gpt_module, '_record_usage', full_disk)
+    with pytest.raises(NonRetryableError, match='No space left'):
+        ask_gpt_module.ask_gpt('one')
+    assert len(llm['sent']) == 1
 
 
 def test_deepseek_request_carries_the_thinking_setting(llm):

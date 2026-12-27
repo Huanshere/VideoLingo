@@ -68,7 +68,7 @@ def _record_usage(usage, log_title):
 
 
 def _deepseek_extra_body(base_url):
-    if 'api.deepseek.com' not in base_url:
+    if urlparse(base_url).hostname != 'api.deepseek.com':
         return None
     thinking = load_key_or('api.thinking', 'disabled')
     return {'thinking': {'type': thinking}}
@@ -219,7 +219,8 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default", *, use_
         rprint("use cache response")
         return cached
 
-    _check_usage_limit()
+    if use_cache:  # the connection check belongs to no video: it is neither limited nor counted
+        _check_usage_limit()
 
     model = load_key("api.model")
     response_format = {"type": "json_object"} if resp_type == "json" and load_key("api.llm_support_json") else None
@@ -237,7 +238,11 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default", *, use_
     if extra_body:
         params['extra_body'] = extra_body
     resp_raw = get_client().chat.completions.create(**params)
-    usage = _record_usage(getattr(resp_raw, 'usage', None), log_title)
+    try:
+        usage = _record_usage(getattr(resp_raw, 'usage', None), log_title) if use_cache else None
+    except (OSError, ValueError) as e:
+        # The reply is paid for: a retry would only pay again.
+        raise NonRetryableError(f"The LLM usage could not be saved to {USAGE_FILE}: {e}") from e
     if usage:
         rprint(
             f"[cyan]LLM usage: {usage['requests']} requests, "
