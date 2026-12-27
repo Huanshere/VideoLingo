@@ -196,3 +196,57 @@ def test_reference_audio_uses_raw_track_without_demucs(tmp_path, monkeypatch):
     clip, rate = sf.read(output / '1.wav')
     assert 0.49 <= len(clip) / rate <= 0.51
     assert abs(clip).max() > 0.1
+
+
+def test_remix_from_completed_video_reuses_dub_and_preserves_last_export(tmp_path, monkeypatch):
+    import numpy as np
+    from streamlit.testing.v1 import AppTest
+    from core import _12_dub_to_vid as merge
+    from core.utils.models import _TEXT_DONE_MARKER, _AUDIO_DONE_MARKER
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("FFmpeg is required")
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.chdir(tmp_path)
+    Path("docs").mkdir()
+    for name in ("logo.png", "logo.svg"):
+        shutil.copy(root / "docs" / name, "docs")
+    config = (root / "config.yaml").read_text(encoding="utf-8")
+    Path("config.yaml").write_text(config.replace("burn_subtitles: true", "burn_subtitles: false")
+                                  .replace("dub_original_volume: 0", ""), encoding="utf-8")
+    Path("output/audio").mkdir(parents=True)
+    source = Path("output/source.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=160x120:d=2",
+                    "-c:v", "mpeg4", str(source)], check=True)
+    Sine(440, sample_rate=32000).to_audio_segment(duration=2000, volume=-12).export(
+        merge._RAW_AUDIO_FILE, format="mp3").close()
+    Sine(1320, sample_rate=16000).to_audio_segment(duration=1400, volume=-18).export(
+        merge.DUB_AUDIO, format="mp3").close()
+    dub = Path(merge.DUB_AUDIO).read_bytes()
+    video = Path(merge.DUB_VIDEO)
+    merge.merge_video_audio()
+    Path(_TEXT_DONE_MARKER).touch()
+    Path(_AUDIO_DONE_MARKER).touch()
+
+    def original_level():
+        pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(video), "-t", "1",
+                                       "-ac", "1", "-ar", "16000", "-f", "f32le", "-"])
+        return abs(np.fft.rfft(np.frombuffer(pcm, dtype="<f4"))[440]) / 16000
+
+    assert original_level() < 0.001
+    app = AppTest.from_file(str(root / "st.py"), default_timeout=30).run()
+    assert not app.exception
+    app.slider[0].set_value(30).run()
+    app.button(key="remix_video").click().run()
+    runner = app.session_state["_audio_runner"]
+    runner._thread.join(timeout=30)
+    assert runner.state in ("completed", "idle"), runner.error_msg
+    assert original_level() > 0.015
+    assert Path(merge.DUB_AUDIO).read_bytes() == dub
+
+    previous = video.read_bytes()
+    source.write_bytes(b"invalid video")
+    with pytest.raises(subprocess.CalledProcessError):
+        merge.merge_video_audio()
+    assert video.read_bytes() == previous
+    assert Path(_AUDIO_DONE_MARKER).exists()

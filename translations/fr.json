@@ -64,6 +64,8 @@
     "Start Audio Processing": "Démarrer le traitement audio",
     "Audio processing is complete! You can check the audio files in the `output` folder.": "Le traitement audio est terminé ! Vous pouvez vérifier les fichiers audio dans le dossier `output`.",
     "{n} dubbed line(s) did not fit their time and were cut at the end. They are listed in `output/log/dub_truncated.json`.": "{n} ligne(s) de doublage dépassaient leur durée et ont été coupées à la fin. Elles sont listées dans `output/log/dub_truncated.json`.",
+    "Remix and export video": "Remixer et exporter la vidéo",
+    "Apply the current volume and replace the video without generating speech again.": "Applique le volume actuel et remplace la vidéo sans régénérer les voix.",
     "Delete dubbing files": "Supprimer les fichiers de doublage",
     "Merge full audio": "Fusionner l'audio complet",
     "Welcome to VideoLingo! 👋 You can also try it online at <a href=\"https://videolingo.io\" target=\"_blank\">videolingo.io</a>.": "Bienvenue sur VideoLingo ! 👋 Vous pouvez aussi l’essayer en ligne sur <a href=\"https://videolingo.io\" target=\"_blank\">videolingo.io</a>.",

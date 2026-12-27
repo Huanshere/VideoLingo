@@ -2,6 +2,7 @@ import os
 import subprocess
 import json
 import math
+import tempfile
 
 import cv2
 from rich.console import Console
@@ -46,6 +47,16 @@ def merge_video_audio():
         rprint("[bold green]🎵 Audio-only input: skipping dubbing video merge. Dubbed audio is in the `output` directory.[/bold green]")
         return
 
+    # FFmpeg may truncate its destination before failing. Publish only a complete export.
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(DUB_VIDEO)) as folder:
+        pending = os.path.join(folder, "dub.mp4")
+        _render_video(pending)
+        check_cancel()
+        os.replace(pending, DUB_VIDEO)
+    rprint(f"[bold green]Video and audio successfully merged into {DUB_VIDEO}[/bold green]")
+
+
+def _render_video(destination):
     VIDEO_FILE = find_video_files()
     background_file = _BACKGROUND_AUDIO_FILE
     original_volume = int(load_key_or("dub_original_volume", 0))
@@ -111,7 +122,7 @@ def merge_video_audio():
     if load_key("ffmpeg_gpu"):
         rprint("[bold green]Using GPU acceleration...[/bold green]")
         encoder = ['-c:v', 'h264_nvenc']
-    audio_output = ['-c:a', 'aac', '-b:a', '192k', DUB_VIDEO]
+    audio_output = ['-c:a', 'aac', '-b:a', '192k', destination]
 
     if burn_subtitles:
         for attempt, video_filter in enumerate(video_filters):
@@ -131,7 +142,6 @@ def merge_video_audio():
         except subprocess.CalledProcessError:
             rprint("[yellow]The video stream cannot be copied into MP4, encoding it again...[/yellow]")
             subprocess.run(cmd + encoder + audio_output, check=True)
-    rprint(f"[bold green]Video and audio successfully merged into {DUB_VIDEO}[/bold green]")
 
 if __name__ == '__main__':
     merge_video_audio()
