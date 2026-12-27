@@ -344,6 +344,7 @@ def _check_api(monkeypatch, tmp_path, outcome, key="sk-test"):
 
     monkeypatch.setattr(module, "load_key", config.get)
     monkeypatch.setattr(module, "OpenAI", fake_openai)
+    module._client.cache_clear()
     monkeypatch.setattr(module, "GPT_LOG_FOLDER", str(tmp_path))
     return sidebar.check_api(), completions, seen
 
@@ -367,7 +368,7 @@ def test_check_api_is_not_answered_from_the_cache(monkeypatch, tmp_path):
     import core.st_utils.sidebar_setting as sidebar
 
     _check_api(monkeypatch, tmp_path, '{"message": "success"}')
-    monkeypatch.setattr(sidebar.time, "time", lambda: 1.0)
+    assert not (tmp_path / 'None.json').exists()
     result, completions, _ = _check_api(monkeypatch, tmp_path, ConnectionError("key revoked"))
 
     assert result[0] is False

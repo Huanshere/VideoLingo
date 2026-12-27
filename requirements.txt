@@ -1,6 +1,7 @@
 # Application dependencies. Upper bounds limit untested major/API changes;
 # install with installer.py so PyTorch uses the correct CPU/CUDA wheel index.
 librosa>=0.11,<2
+soxr>=0.3.2,<2
 numpy>=1.26,<2; sys_platform == 'darwin' and platform_machine == 'x86_64'
 numpy>=2.1,<3; sys_platform != 'darwin' or platform_machine != 'x86_64'
 # Recent Numba/llvmlite releases no longer ship Intel macOS wheels.
@@ -10,8 +11,6 @@ opencv-python>=4.11,<6
 openpyxl>=3.1.5,<4
 pandas>=2.2.3,<4
 pydub>=0.25.1,<0.26
-# Setup fetches the platform's FFmpeg + ffprobe automatically; no system install.
-static-ffmpeg==3.0
 PyYAML>=6.0.3,<7
 requests>=2.32.5,<3
 # Fish Audio sends the reference audio of a voice clone as MessagePack
@@ -20,11 +19,9 @@ spacy>=3.8.7,<3.9
 fastapi>=0.115,<1
 uvicorn>=0.30,<1
 streamlit>=1.49.1,<2
-streamlit-searchbox>=0.1.24,<0.2
 yt-dlp>=2026.6.9
 json-repair>=0.58.6,<1
 ruamel.yaml>=0.19.1,<0.20
-InquirerPy>=0.3.4,<0.4
 # Built-in subtitle typesetting (core/utils/typeset.py): HarfBuzz measures every line in the
 # font it is drawn in, BudouX breaks Chinese, Japanese and Thai between words, fontTools cuts the
 # Chinese and Japanese faces fetched on first use down to one weight.

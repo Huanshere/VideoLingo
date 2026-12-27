@@ -19,7 +19,7 @@ VideoLingo 默认的本地语音识别是 **Qwen3-ASR + Qwen3-ForcedAligner**，
 uv run start.py --whisperx
 ```
 
-安装的是与 VideoLingo 现有依赖兼容的最新版 WhisperX，PyTorch 和默认的 Qwen3-ASR 不会变。如果更新的 WhisperX 需要别的 PyTorch 版本，pip 会停在最后一个兼容的版本。安装失败时，VideoLingo 仍会用 Qwen3-ASR 正常启动。自定义环境可以用 `setup_env.py --whisperx` 或 `installer.py --whisperx`，效果相同；`installer.py --upgrade` 也会更新已装的 WhisperX。
+安装的是与 VideoLingo 现有依赖兼容的最新版 WhisperX，PyTorch 和默认的 Qwen3-ASR 不会变。如果更新的 WhisperX 需要别的 PyTorch 版本，就安装最后一个兼容的版本。安装失败时，VideoLingo 仍会用 Qwen3-ASR 正常启动。自定义环境可以用 `setup_env.py --whisperx` 或 `installer.py --whisperx`，效果相同；`installer.py --upgrade` 也会更新已装的 WhisperX。
 
 如果电脑上已经在另一个环境里装了 WhisperX，这几个包仍要装进 VideoLingo 的环境，因为 VideoLingo 在自己的进程里导入 WhisperX。模型不用重复下载：把 `HF_HOME` 设为那份安装的缓存文件夹，`large-v3`、Belle 模型和来自 Hugging Face 的对齐模型（例如中文、日文）就会直接复用。英语、法语、德语、西班牙语和意大利语的对齐模型来自 torchaudio，存放在 `TORCH_HOME`（默认 `~/.cache/torch`）。若要手动放到 `model_dir`，请使用 `_model_cache/large-v3`（模型名）；识别语言为 `zh` 时则是 `_model_cache/Belle-whisper-large-v3-zh-punct-fasterwhisper`。见[文件存放位置](start.zh-CN.md#storage)。
 
@@ -64,7 +64,7 @@ TorchCodec 仍随可选依赖安装，以满足 pyannote 的 Python 包依赖。
 
 在 Apple Silicon 上，默认依赖会安装 mlx-audio（要求 Transformers 5、`huggingface-hub>=1`），而 WhisperX 3.8.6 要求 `huggingface-hub<1`，两者不能装在同一个环境里。`uv` 只有选中预发布版 whisperx 3.8.7rc1 才能解出依赖，该组合未经验证，不建议使用。
 
-如需在 Mac 上使用 WhisperX，请为它另建一个独立的虚拟环境，不要在默认环境里执行上面的安装命令。本仓库不提供这个独立环境的安装脚本，相关组合也没有经过验证。如果默认环境里已经装了 whisperx（例如从旧版本升级），重跑 `installer.py` 时会先卸载 WhisperX 整套依赖（whisperx、torchcodec、faster-whisper、ctranslate2、pyannote-*）（仍被其他已装包依赖的会保留），并且不会再装回去。在这套依赖卸掉之前，`installer.py --check` 会把两者共存判为错误。
+如需在 Mac 上使用 WhisperX，请为它另建一个独立的虚拟环境，不要在默认环境里执行上面的安装命令。本仓库不提供这个独立环境的安装脚本，相关组合也没有经过验证。如果默认环境里已经装了 whisperx（例如从旧版本升级），重跑 `installer.py` 时会先卸载 WhisperX 整套依赖（whisperx、torchcodec、faster-whisper、ctranslate2、pyannote-*）（仍被其他已装包依赖的会保留）。在这套依赖卸掉之前，`installer.py --check` 会把两者共存判为错误。
 
 <a id="common-errors"></a>
 ## 常见报错
@@ -75,4 +75,4 @@ TorchCodec 仍随可选依赖安装，以满足 pyannote 的 Python 包依赖。
 4. **`RuntimeError: Weights only load failed`**：PyTorch ≥2.6 更改了 `torch.load` 的默认行为。已在 `whisperX_local.py` 中通过猴补丁修复，如果遇到此问题说明代码未正确更新。
 5. **Streamlit 中 WhisperX 转录卡住不动（CPU/GPU 均空闲）**：`librosa.load()` 在 Streamlit 的非主线程中死锁。已用 `whisperx.audio.load_audio()`（基于 ffmpeg 子进程）替换。如果遇到此问题说明代码未正确更新。
 6. **TorchCodec could not load 警告**：单独出现这条警告不影响本项目 WhisperX 流程，因为传给 pyannote 的是已解码的波形。运行 `uv run start.py --check` 验证这条音频路径。自行扩展代码让 pyannote 直接读取文件名时，才需要[上述共享库解码器](#ffmpeg-runtime)。
-7. **`WhisperX is not installed`**：`whisper.backend` 已设为 `whisperx`，但没有安装该包。识别会在准备音频之前停止。请按上面的步骤自行安装，或把 `whisper.backend` 改回 `qwen`。安装器不会替你安装 WhisperX。
+7. **`WhisperX is not installed`**：`whisper.backend` 已设为 `whisperx`，但没有安装该包。识别会在准备音频之前停止。请关闭 VideoLingo 后运行 `uv run start.py --whisperx`，或把 `whisper.backend` 改回 `qwen`。

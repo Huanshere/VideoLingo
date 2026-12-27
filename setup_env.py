@@ -1,8 +1,8 @@
 """Create a VideoLingo Python environment, then run the stage-based installer.
 
-Default behavior creates a project-local ``.venv``. Use ``--shared`` to create
-or reuse ``~/.venvs/videolingo`` so multiple VideoLingo checkouts share the same
-heavy dependencies (PyTorch, Qwen3-ASR, Demucs, etc.).
+The environment is the ``.venv`` in this folder, so no other project can change it. A new
+VideoLingo folder does not download everything again: uv links the packages from its cache.
+``--shared`` still creates or reuses ``~/.venvs/videolingo`` for several checkouts.
 """
 
 from __future__ import annotations
@@ -14,6 +14,11 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from installer import add_install_options, install_options
+from package_manager import find_uv
+from runtime_libraries import configure_utf8_console
+from translations.translations import system_translate as t
 
 
 PYTHON_VERSION = "3.12"
@@ -27,55 +32,46 @@ def run(cmd: list[str], check: bool = True, **kwargs) -> subprocess.CompletedPro
     return subprocess.run(cmd, check=check, **kwargs)
 
 
-def is_uv_installed() -> bool:
-    return shutil.which("uv") is not None
+def runtime_env(python_exe: Path) -> dict[str, str]:
+    """Environment variables for a process of this environment. Nothing is saved on the computer.
+
+    Packages and settings of other Python installations stay out, and commands such as yt-dlp
+    are found in this environment first.
+    """
+    env = {name: value for name, value in os.environ.items() if name.upper() not in ("PYTHONHOME", "PYTHONPATH")}
+    folders = [python_exe.parent, python_exe.parent / "Scripts"] if platform.system() == "Windows" else [python_exe.parent]
+    env["PATH"] = os.pathsep.join([*(str(folder) for folder in folders if folder.is_dir()), os.environ.get("PATH", "")])
+    env.update(PYTHONNOUSERSITE="1", PYTHONUTF8="1")
+    if (python_exe.parent.parent / "pyvenv.cfg").is_file():
+        env["VIRTUAL_ENV"] = str(python_exe.parent.parent)
+    return env
 
 
 def install_uv() -> None:
-    print("\n[1/3] Checking uv")
-    if is_uv_installed():
-        ver = subprocess.run(["uv", "--version"], capture_output=True, text=True).stdout.strip()
-        print(f"  uv is already installed: {ver}")
+    print("\n[1/3] " + t("Check uv"))
+    if find_uv():
+        ver = subprocess.run([find_uv(), "--version"], capture_output=True, text=True).stdout.strip()
+        print("  " + t("Already installed: {packages}").format(packages=ver))
         return
 
     if platform.system() == "Windows":
         methods = [
             ["winget", "install", "astral-sh.uv", "--accept-package-agreements", "--accept-source-agreements"],
             ["powershell", "-ExecutionPolicy", "ByPass", "-c", "irm https://astral.sh/uv/install.ps1 | iex"],
-            [sys.executable, "-m", "pip", "install", "uv"],
         ]
     else:
-        methods = [
-            ["sh", "-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"],
-            [sys.executable, "-m", "pip", "install", "uv"],
-        ]
+        methods = [["sh", "-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"]]
+    methods.append([sys.executable, "-m", "pip", "install", "uv"])
 
     for cmd in methods:
         try:
             run(cmd)
-            add_uv_to_path()
-            if is_uv_installed():
-                print("  uv installed successfully")
+            if find_uv():
                 return
         except (subprocess.CalledProcessError, FileNotFoundError):
-            print("  install method failed, trying next method...")
+            print("  " + t("This method failed, trying the next one..."))
 
-    raise SystemExit("ERROR: uv could not be installed. Install it manually: https://docs.astral.sh/uv/")
-
-
-def add_uv_to_path() -> None:
-    candidates = [
-        Path.home() / ".local" / "bin",
-        Path.home() / ".cargo" / "bin",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "uv" / "bin",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "uv",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links",
-    ]
-    name = "uv.exe" if platform.system() == "Windows" else "uv"
-    for path in candidates:
-        if (path / name).is_file():
-            os.environ["PATH"] = str(path) + os.pathsep + os.environ.get("PATH", "")
-            return
+    raise SystemExit(t("ERROR: uv could not be installed. Install it manually: https://docs.astral.sh/uv/"))
 
 
 def venv_python(venv_path: Path) -> Path:
@@ -84,62 +80,54 @@ def venv_python(venv_path: Path) -> Path:
     return venv_path / "bin" / "python"
 
 
-def venv_bin(venv_path: Path) -> Path:
-    if platform.system() == "Windows":
-        return venv_path / "Scripts"
-    return venv_path / "bin"
-
-
 def python_version_ok(python_exe: Path) -> bool:
     if not python_exe.is_file():
         return False
-    result = subprocess.run([str(python_exe), "--version"], capture_output=True, text=True)
+    try:
+        result = subprocess.run([str(python_exe), "--version"], capture_output=True, text=True)
+    except OSError:
+        return False
     return f"Python {PYTHON_VERSION}." in (result.stdout or result.stderr)
 
 
+def ensure_pip(python_exe: Path) -> None:
+    """Add pip from the copy bundled with Python, so a slow or blocked PyPI cannot stop this step."""
+    if subprocess.run([str(python_exe), "-m", "pip", "--version"], capture_output=True).returncode == 0:
+        return
+    try:
+        run([str(python_exe), "-m", "ensurepip", "--upgrade", "--default-pip"])
+    except subprocess.CalledProcessError:
+        # Some Linux distributions ship Python without ensurepip.
+        run([find_uv(), "pip", "install", "--python", str(python_exe), "pip"])
+
+
 def create_venv(path: Path, yes: bool = False) -> Path:
-    print(f"\n[2/3] Creating/reusing virtual environment: {path}")
+    print("\n[2/3] " + t("Prepare the Python environment"))
     python_exe = venv_python(path)
     if python_version_ok(python_exe):
-        result = subprocess.run([str(python_exe), "--version"], capture_output=True, text=True)
-        print(f"  Reusing existing venv: {result.stdout.strip() or result.stderr.strip()}")
+        print("  " + t("Reusing the existing environment."))
+        ensure_pip(python_exe)
         return python_exe
 
     if path.exists():
         if not yes:
-            answer = input(f"  Existing venv at {path} is not Python {PYTHON_VERSION}. Remove and recreate it? [y/N] ").strip().lower()
-            if answer != "y":
-                raise SystemExit("Cancelled.")
+            question = t("The environment at {path} does not use Python {version}. Remove and recreate it? [y/N] ")
+            if input("  " + question.format(path=path, version=PYTHON_VERSION)).strip().lower() != "y":
+                raise SystemExit(t("Cancelled."))
         shutil.rmtree(path, ignore_errors=True)
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    run(["uv", "venv", "--seed", "--python", PYTHON_VERSION, str(path)], cwd=SCRIPT_DIR)
+    run([find_uv(), "venv", "--python", PYTHON_VERSION, str(path)], cwd=SCRIPT_DIR)
     if not python_version_ok(python_exe):
-        raise SystemExit(f"ERROR: failed to create a Python {PYTHON_VERSION} virtual environment")
+        raise SystemExit(t("ERROR: The Python {version} environment could not be created.").format(version=PYTHON_VERSION))
+    ensure_pip(python_exe)
     return python_exe
 
 
 def run_installer(python_exe: Path, args: argparse.Namespace) -> None:
-    print("\n[3/3] Installing VideoLingo dependencies")
-    env = os.environ.copy()
-    env["PATH"] = str(venv_bin(python_exe.parent.parent)) + os.pathsep + env.get("PATH", "")
-    cmd = [str(python_exe), str(SCRIPT_DIR / "installer.py"), "--yes"]
-    cmd.extend(["--torch-backend", args.torch_backend])
-    if args.auto_mirror:
-        cmd.append("--auto-mirror")
-    if args.force:
-        cmd.append("--force")
-    if args.upgrade:
-        cmd.append("--upgrade")
-    if args.skip_demucs:
-        cmd.append("--skip-demucs")
-    if args.require_demucs:
-        cmd.append("--require-demucs")
-    if args.whisperx:
-        cmd.append("--whisperx")
-    if args.launch:
-        cmd.append("--launch")
-    run(cmd, cwd=SCRIPT_DIR, env=env)
+    print("\n[3/3] " + t("Install the VideoLingo dependencies"))
+    run([str(python_exe), str(SCRIPT_DIR / "installer.py"), "--yes", *install_options(args)], cwd=SCRIPT_DIR,
+        env=runtime_env(python_exe))
 
 
 def ask_whisperx(args: argparse.Namespace) -> None:
@@ -148,11 +136,11 @@ def ask_whisperx(args: argparse.Namespace) -> None:
         return
     if platform.system() == "Darwin" or not sys.stdin or not sys.stdin.isatty():
         return
-    print("\n  Speech recognition uses Qwen3-ASR by default. WhisperX is an optional second local backend.")
-    print("  It adds a few hundred MB of packages, and its model (about 3 GB) downloads on first use.")
-    print("  You can add it later with: uv run start.py --whisperx")
+    print("\n  " + t("Speech recognition uses Qwen3-ASR by default. WhisperX is an optional second local backend."))
+    print("  " + t("It adds a few hundred MB of packages, and its model (about 3 GB) downloads on first use."))
+    print("  " + t("You can add it later with: {command}").format(command="uv run start.py --whisperx"))
     try:
-        args.whisperx = input("  Install WhisperX too? [y/N] ").strip().lower() in ("y", "yes")
+        args.whisperx = input("  " + t("Install WhisperX too? [y/N] ")).strip().lower() in ("y", "yes")
     except EOFError:
         pass
 
@@ -160,51 +148,45 @@ def ask_whisperx(args: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Create and install a VideoLingo environment")
     parser.add_argument("--shared", action="store_true", help=f"use shared venv at {SHARED_VENV}")
-    parser.add_argument("--torch-backend", choices=("auto", "cpu", "cu126", "cu128"), default="auto",
-                        help="PyTorch build selection passed to installer.py")
     parser.add_argument("--path", help="custom venv path; implies --shared-style external venv")
     parser.add_argument("--skip-install", action="store_true", help="only create/reuse the venv")
-    parser.add_argument("--auto-mirror", action="store_true", help="use the fastest PyPI mirror for this install only")
-    parser.add_argument("--skip-demucs", action="store_true", help="skip optional Demucs install")
-    parser.add_argument("--require-demucs", action="store_true", help="fail if Demucs cannot be installed")
-    parser.add_argument("--whisperx", action="store_true", help="also install the optional WhisperX backend")
+    parser.add_argument("--yes", action="store_true", help="recreate a wrong-version venv without asking")
     parser.add_argument("--ask-whisperx", action="store_true", help="ask about WhisperX even with --yes")
-    parser.add_argument("--launch", action="store_true", help="start VideoLingo after installation")
-    parser.add_argument("--force", action="store_true", help="force reinstall staged packages")
-    parser.add_argument("--upgrade", action="store_true", help="refresh dependencies within compatibility bounds")
-    parser.add_argument("--yes", action="store_true", help="non-interactive; recreate wrong-version venvs")
+    add_install_options(parser)
     return parser
 
 
 def main() -> None:
+    configure_utf8_console()
     args = build_parser().parse_args()
     target = Path(args.path).expanduser() if args.path else (SHARED_VENV if args.shared else LOCAL_VENV)
 
     print("=" * 60)
-    print("  VideoLingo Environment Setup")
+    print("  " + t("VideoLingo setup"))
     print("=" * 60)
-    print(f"  Project dir : {SCRIPT_DIR}")
-    print(f"  Python ver  : {PYTHON_VERSION}")
-    print(f"  Venv path   : {target}")
+    print("  " + t("Project folder: {path}").format(path=SCRIPT_DIR))
+    print("  " + t("Environment: {path}").format(path=target))
 
     install_uv()
     python_exe = create_venv(target, yes=args.yes)
 
     if args.skip_install:
-        print("\n  --skip-install: dependencies were not installed")
-        print(f"  To install later: {python_exe} {SCRIPT_DIR / 'installer.py'} --yes")
-    else:
-        ask_whisperx(args)
-        run_installer(python_exe, args)
-
-    print("\n" + "=" * 60)
-    print("  Setup complete")
-    print("=" * 60)
-    if target in (LOCAL_VENV, SHARED_VENV):
-        print("  Start with: uv run start.py")
-    else:
-        print(f"  Start with: {python_exe} -m streamlit run st.py")
+        command = f"{python_exe} {SCRIPT_DIR / 'installer.py'} --yes"
+        print("\n  " + t("The dependencies were not installed. To install them later: {command}").format(command=command))
+        return
+    ask_whisperx(args)
+    run_installer(python_exe, args)
+    command = "uv run start.py"
+    if target == SHARED_VENV:
+        command += " --shared"
+    elif target != LOCAL_VENV:
+        command = f'"{python_exe}" -m streamlit run st.py'
+    print("\n  " + t("Setup complete. Start with: {command}").format(command=command))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        # The failed command has already explained itself.
+        raise SystemExit(error.returncode)
