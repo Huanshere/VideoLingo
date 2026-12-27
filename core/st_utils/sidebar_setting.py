@@ -265,6 +265,7 @@ def dubbing_settings():
         "custom_tts": t("Custom TTS"),
         "sf_cosyvoice2": t("SiliconFlow CosyVoice2"),
         "f5tts": t("F5-TTS"),
+        "voxcpm": t("ModelBest VoxCPM"),
     })
     if method == "sf_fish_tts":
         siliconflow_fish_settings()
@@ -276,12 +277,23 @@ def dubbing_settings():
         gpt_sovits_settings()
     elif method == "edge_tts":
         config_input(t("Edge TTS Voice"), "edge_tts.voice")
+    elif method == "voxcpm":
+        from core.st_utils.voxcpm_settings import voxcpm_settings
+        voxcpm_settings()
 
 
 def page_setting():
     # Wide enough for long model names
     st.markdown(
-        """<style>[data-testid="stSidebar"] {min-width: 420px; max-width: 420px;}</style>""",
+        """
+        <style>
+        [data-testid="stSidebar"] {
+            width: min(420px, 100vw) !important;
+            min-width: min(420px, 100vw) !important;
+            max-width: 420px !important;
+        }
+        </style>
+        """,
         unsafe_allow_html=True,
     )
     with st.expander(t("LLM Configuration"), expanded=True):
