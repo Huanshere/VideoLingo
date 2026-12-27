@@ -189,7 +189,6 @@ def test_dubbing_uses_the_backend_for_the_method_fish_audio(monkeypatch, tmp_pat
 
     monkeypatch.setattr(tts_main, "load_key", lambda key: "fish_audio")
     monkeypatch.setattr(tts_main, "fish_audio_tts", speak)
-    monkeypatch.setattr(tts_main, "get_audio_duration", lambda path: 0.5)
 
     tts_main.tts_main("你好世界", str(tmp_path / "7.wav"), 7, None)
 

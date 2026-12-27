@@ -10,13 +10,11 @@ packages (Demucs, spaCy model downloads) warn instead of breaking the whole
 installation.
 
 The default local ASR is Qwen3-ASR + Qwen3-ForcedAligner, installed from
-requirements.txt (mlx-audio on Apple Silicon, qwen-asr elsewhere). This installer
-only installs Qwen. It does not install WhisperX, prompt for it, or accept a flag
-for it. To use WhisperX, follow docs/pages/docs/whisperx-manual.*.md and install
-the extra packages yourself. On Apple Silicon, a rerun removes a leftover WhisperX
-stack from the default environment (it cannot share huggingface-hub with MLX) and
-does not install WhisperX again. Windows and Linux leave a manual WhisperX install
-in place.
+requirements.txt (mlx-audio on Apple Silicon, qwen-asr elsewhere). WhisperX is an
+optional extra on Windows and Linux: ``--whisperx`` adds the newest release that fits
+this environment, and ``--upgrade`` also updates it when it is already installed. On
+Apple Silicon, a rerun removes a leftover WhisperX stack from the default environment,
+because it cannot share huggingface-hub with MLX.
 """
 
 from __future__ import annotations
@@ -32,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -50,6 +49,8 @@ BOOTSTRAP_PACKAGES = ["ruamel.yaml", "packaging"]
 TORCH_PACKAGES = ("torch", "torchaudio", "torchvision")
 WHISPERX_PAGE = "docs/pages/docs/whisperx-manual.en-US.md"
 DEMUCS_REQUIREMENT = "demucs>=4.1.0,<5"
+# No upper bound on whisperx: the newest release that the constraints allow is installed.
+WHISPERX_REQUIREMENTS = ["whisperx>=3.8.6", "ctranslate2>=4.5,<5", "pyannote-audio>=4.0.4,<5"]
 
 
 def warn(message: str) -> None:
@@ -200,7 +201,7 @@ def unsupported_platform() -> str | None:
 # a leftover WhisperX stack cannot stay in the default environment. These are the
 # packages that only the WhisperX stack brings in (none is in the resolved default
 # requirements); leaving pyannote-audio without torchcodec breaks `pip check`.
-# This is conflict cleanup, not an install option. Windows and Linux never uninstall them.
+# This is conflict cleanup. Windows and Linux never uninstall them.
 # Generic libraries it also pulled in (matplotlib, lightning, ...) stay installed.
 WHISPERX_ONLY_PACKAGES = (
     "whisperx", "torchcodec", "faster-whisper", "ctranslate2",
@@ -430,6 +431,40 @@ def install_demucs(force: bool = False, require: bool = False, index: str | None
         raise RuntimeError(t("Demucs could not be installed."))
 
 
+def whisperx_unsupported() -> str | None:
+    if apple_silicon():
+        return t("WhisperX cannot share an environment with the default speech recognition on Apple Silicon. "
+                 "Use a separate environment for it: {page}").format(page=WHISPERX_PAGE)
+    if intel_mac():
+        return t("WhisperX needs PyTorch 2.8, which has no Intel Mac build.")
+    return None
+
+
+def install_whisperx(index: str | None = None) -> bool:
+    """Add WhisperX without changing the packages of the default install."""
+    print("\n" + t("Install WhisperX (optional)"))
+    reason = whisperx_unsupported()
+    if reason:
+        warn(reason)
+        return False
+    from packaging.requirements import Requirement
+    constraints = [f"{name}=={package_version(name)}" for name in TORCH_PACKAGES]
+    for req in map(Requirement, read_base_requirements()):  # constraints cannot have extras
+        constraints.append(f"{req.name}{req.specifier}" + (f"; {req.marker}" if req.marker else ""))
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "constraints.txt"
+        path.write_text("\n".join(constraints) + "\n", encoding="utf-8")
+        ok = install_optional(WHISPERX_REQUIREMENTS, retries=2, index=index, upgrade=True,
+                              options=["--constraint", str(path)])
+    if ok:
+        print("  " + t("whisperx {version} is ready. Select it under Local ASR Backend in the sidebar.").format(
+            version=package_version("whisperx")))
+    else:
+        print("  " + t("WhisperX was not installed; the default Qwen3-ASR still works. Try again with: {command}").format(
+            command="uv run start.py --whisperx"))
+    return ok
+
+
 def install_project_metadata(index: str | None = None) -> bool:
     return install_optional(["-e", str(ROOT)], index=index, options=["--no-deps"])
 
@@ -568,7 +603,12 @@ def health_check(quiet: bool = False, require_demucs: bool = False, check_state:
                         "Run installer.py to remove it, and use a separate environment for WhisperX: {page}").format(page=WHISPERX_PAGE))
     # Our WhisperX path uses CLI decoding and passes waveforms to pyannote.
     # TorchCodec's optional filename decoder need not load for this to work.
-    if not errors and not quick and whisperx_selected():
+    probe_whisperx = not errors and not quick and whisperx_selected()
+    if probe_whisperx and package_version("whisperx") is None:
+        # The app still starts, and its sidebar offers Qwen3-ASR.
+        warnings.append(t("WhisperX is selected in config.yaml but not installed. Add it with: {command}").format(
+            command="uv run start.py --whisperx"))
+    elif probe_whisperx:
         problem = None
         try:
             probe = subprocess.run(
@@ -587,9 +627,9 @@ def health_check(quiet: bool = False, require_demucs: bool = False, check_state:
         print("\n" + t("Environment check"))
         for package in ("streamlit", "torch", "torchaudio", "spacy", qwen_asr_package(), "demucs"):
             print(f"  {package}: {package_version(package) or t('missing')}")
-        # WhisperX is not part of this install. Mention it only when a manual install is present.
+        # Optional: mention it only when it is present.
         if package_version("whisperx"):
-            print(f"  whisperx: {package_version('whisperx')} " + t("(installed separately)"))
+            print(f"  whisperx: {package_version('whisperx')} " + t("(optional)"))
         for warning in warnings:
             warn(warning)
         for error in errors:
@@ -680,6 +720,8 @@ def install_all(args: argparse.Namespace) -> int:
     install_base_requirements(force=args.force, upgrade=args.upgrade, index=sources.pypi)
     if not args.skip_demucs:
         install_demucs(force=args.force or args.upgrade, require=args.require_demucs, index=sources.pypi)
+    if args.whisperx or (args.upgrade and package_version("whisperx") and not whisperx_unsupported()):
+        install_whisperx(sources.pypi)
     install_project_metadata(sources.pypi)
     install_linux_noto_fonts()
     ffmpeg_ok = prepare_ffmpeg()
@@ -701,6 +743,7 @@ INSTALL_FLAGS = {
     "--auto-mirror": "same as --network auto",
     "--skip-demucs": "skip optional Demucs install",
     "--require-demucs": "fail if Demucs cannot be installed",
+    "--whisperx": "also install the optional WhisperX backend (Windows and Linux)",
     "--launch": "launch Streamlit after a successful install",
 }
 

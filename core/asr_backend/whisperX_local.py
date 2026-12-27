@@ -33,6 +33,7 @@ torch.load = _patched_torch_load
 # Now safe to import whisperx and the rest of the application
 # =============================================================================
 import whisperx
+from core.asr_backend.whisper_models import BELLE, effective_model
 from whisperx.audio import load_audio as _whisperx_load_audio, SAMPLE_RATE as _WHISPERX_SR
 from rich import print as rprint
 from core.utils import *
@@ -53,7 +54,7 @@ def resolve_whisper_model(model_name, model_dir):
 
     explicit = Path(model_name)
     project = Path(model_dir) / model_name
-    for directory in (explicit, project):
+    for directory in dict.fromkeys((explicit, project)):
         if directory.is_dir():
             if not _complete_model_directory(directory):
                 raise ValueError(
@@ -98,17 +99,11 @@ def transcribe_audio(raw_audio_file, vocal_audio_file, start, end):
         rprint(f"[cyan]📦 Batch size:[/cyan] {batch_size}, [cyan]⚙️ Compute type:[/cyan] {compute_type}")
     rprint(f"[green]▶️ Starting WhisperX for segment {start:.2f}s to {end:.2f}s...[/green]")
     
-    if WHISPER_LANGUAGE == 'zh':
-        model_name = "Huan69/Belle-whisper-large-v3-zh-punct-fasterwhisper"
-        local_model = Path(MODEL_DIR) / "Belle-whisper-large-v3-zh-punct-fasterwhisper"
+    model_name = effective_model(load_key_or('whisper.model', None), WHISPER_LANGUAGE)
+    if model_name == BELLE:
+        local_model = Path(MODEL_DIR) / Path(BELLE).name
         if local_model.is_dir():
             model_name = str(local_model.resolve())
-    else:
-        model_name = load_key("whisper.model")
-        if "turbo" in str(model_name).lower():
-            # turbo loops on repeated words in this pipeline, so it is rewritten.
-            rprint("[yellow]large-v3-turbo repeats itself in this pipeline; using large-v3 instead.[/yellow]")
-            model_name = "large-v3"
     model_name = resolve_whisper_model(model_name, MODEL_DIR)
 
     vad_options = {"vad_onset": 0.500,"vad_offset": 0.363}

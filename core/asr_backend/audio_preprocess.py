@@ -106,14 +106,16 @@ def normalize_audio_volume(audio_path, output_path, target_db = -20.0, format = 
 
 def convert_video_to_audio(video_file: str):
     os.makedirs(_AUDIO_DIR, exist_ok=True)
-    if not os.path.exists(_RAW_AUDIO_FILE):
+    from core.audio_cache import valid_raw
+    if not valid_raw(video_file, _RAW_AUDIO_FILE):
         rprint(f"[blue]🎬➡️🎵 Converting to high quality audio with FFmpeg ......[/blue]")
         _extract_raw_audio(video_file)
         rprint(f"[green]🎬➡️🎵 Converted <{video_file}> to <{_RAW_AUDIO_FILE}> with FFmpeg\n[/green]")
 
 def prepare_audio_for_asr(audio_file: str):
     os.makedirs(_AUDIO_DIR, exist_ok=True)
-    if not os.path.exists(_RAW_AUDIO_FILE):
+    from core.audio_cache import valid_raw
+    if not valid_raw(audio_file, _RAW_AUDIO_FILE):
         rprint(f"[blue]🎵 Preparing uploaded audio for ASR with FFmpeg ......[/blue]")
         _extract_raw_audio(audio_file)
         rprint(f"[green]🎵 Prepared <{audio_file}> as <{_RAW_AUDIO_FILE}>\n[/green]")
