@@ -3,7 +3,13 @@ import numpy as np
 import pandas as pd
 import soxr
 from pydub import AudioSegment
-from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
+import io
+import math
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from pydub.exceptions import CouldntDecodeError
 from rich.console import Console
 from core.utils import *
 from core.utils.models import *
@@ -39,31 +45,77 @@ def get_audio_files(df):
             audios.append(temp_file)
     return audios
 
-def merge_audio_segments(audios, new_sub_times):
-    """Put every line at its subtitle time, even after a low-rate silence placeholder."""
-    merged, sample_rate = bytearray(), 16000
+RATE = 16000
 
-    with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), BarColumn(), TaskProgressColumn()) as progress:
-        merge_task = progress.add_task("🎵 Merging audio segments...", total=len(audios))
 
-        for audio_file, (start_time, _) in zip(audios, new_sub_times):
+def _decode(path, expected):
+    clip = AudioSegment.from_file(str(path)).set_channels(1).set_sample_width(2)
+    samples = np.frombuffer(clip.raw_data, dtype="<i2")
+    if clip.frame_rate != RATE and samples.size:
+        samples = soxr.resample(samples, clip.frame_rate, RATE)
+    # Older checkpoints use container durations, which can include codec padding.
+    if not samples.size or abs(len(samples) - expected) > min(800, max(2, expected // 10)):
+        raise ValueError(f"Audio duration mismatch for {path}")
+    return samples
+
+
+def _read_line(path, expected, stage, speed):
+    try:
+        return _decode(path, expected)
+    except (OSError, CouldntDecodeError, ValueError, EOFError):
+        if stage is None:
+            raise
+        from core._10_gen_audio import TEMP_FILE_TEMPLATE, adjust_audio_speed
+        source = TEMP_FILE_TEMPLATE.format(Path(path).stem)
+        if not os.path.isfile(source):
+            raise FileNotFoundError(f"Cannot restore {path}. Rerun speech generation.") from None
+        restored = stage / Path(path).name
+        adjust_audio_speed(source, str(restored), speed)
+        return _decode(restored, expected)
+
+
+def _stream(out, files, times, stage=None, speeds=None):
+    """Keep only the active lines and one output block in memory."""
+    if not files or len(files) != len(times):
+        raise ValueError("Expected one time range per audio file")
+    active = []
+    cursor = 0
+
+    def flush(limit):
+        nonlocal cursor
+        while cursor < limit:
             check_cancel()
-            progress.advance(merge_task)
-            if not os.path.exists(audio_file):
-                console.print(f"[bold yellow]⚠️  Warning: File {audio_file} does not exist, skipping...[/bold yellow]")
-                continue
+            count = min(RATE, limit - cursor)
+            block = np.zeros(count, dtype=np.int32)
+            for i in reversed(range(len(active))):
+                samples = active[i]
+                block[:len(samples)] += samples[:count]
+                if len(samples) <= count:
+                    active.pop(i)
+                else:
+                    active[i] = samples[count:]
+            out.write(block.clip(-32768, 32767).astype("<i2").tobytes())
+            cursor += count
 
-            segment = AudioSegment.from_file(audio_file)
-            segment = segment.set_channels(1).set_sample_width(2)
-            samples = np.frombuffer(segment.raw_data, dtype="<i2")
-            if segment.frame_rate != sample_rate and samples.size:
-                # Filter above Nyquist before downsampling to avoid audible aliases.
-                samples = soxr.resample(samples, segment.frame_rate, sample_rate)
-            # Counted from the start, so rounding and lines of another length do not add up.
-            merged.extend(bytes(max(0, round(start_time * sample_rate) * 2 - len(merged))))
-            merged.extend(samples.tobytes())
+    for i, (path, (start, end)) in enumerate(zip(files, times)):
+        check_cancel()
+        if not 0 <= start < end < math.inf:
+            raise ValueError(f"Invalid time range for {path}")
+        onset = round(start * RATE)
+        if onset < cursor:
+            raise ValueError("Audio lines must be ordered by start time")
+        samples = _read_line(path, round(end * RATE) - onset, stage, speeds[i] if speeds else 1.)
+        flush(onset)
+        active.append(samples)
+    flush(cursor + max(map(len, active)))
 
-    return AudioSegment(data=bytes(merged), sample_width=2, frame_rate=sample_rate, channels=1)
+
+def merge_audio_segments(audios, new_sub_times):
+    """In-memory interface for callers that need an AudioSegment."""
+    buffer = io.BytesIO()
+    _stream(buffer, audios, new_sub_times)
+    return AudioSegment(data=buffer.getvalue(), sample_width=2, frame_rate=RATE, channels=1)
+
 
 def write_srt(path, times, lines):
     with open(path, 'w', encoding='utf-8') as f:
@@ -76,46 +128,77 @@ def write_srt(path, times, lines):
             f.write(f"{line}\n\n")
     rprint(f"[bold green]✅ Subtitle file created: {path}[/bold green]")
 
-def create_srt_subtitle():
-    df, lines, new_sub_times = load_and_flatten_data(_8_1_AUDIO_TASK)
-    write_srt(DUB_SUB_FILE, new_sub_times, lines)
-
-    # The source lines on the timeline of the dub, for bilingual subtitles in the dubbed video
-    if os.path.exists(DUB_SRC_SUB_FILE):
-        os.remove(DUB_SRC_SUB_FILE)
-    if 'src_lines' in df.columns:
+def _subtitles(df, lines, times, target, source):
+    write_srt(target, times, lines)
+    if "src_lines" in df:
         try:
-            src_lines = [line for row in df['src_lines'].tolist() for line in parse_task_literal(row)]
+            groups = [parse_task_literal(row) for row in df.src_lines]
+            if all(len(group) == len(parse_task_literal(row)) for group, row in zip(groups, df.lines)):
+                write_srt(source, times, [line for group in groups for line in group])
+                return
         except (TypeError, ValueError, SyntaxError):
-            src_lines = []
-        if len(src_lines) == len(lines):
-            write_srt(DUB_SRC_SUB_FILE, new_sub_times, src_lines)
+            pass
+    Path(source).unlink(missing_ok=True)
+
+
+def create_srt_subtitle():
+    _subtitles(*load_and_flatten_data(_8_1_AUDIO_TASK), DUB_SUB_FILE, DUB_SRC_SUB_FILE)
+
+
+def _publish(stage, targets):
+    # Backups remain available until all three replacements have succeeded.
+    changed = []
+    try:
+        for dest in targets:
+            new = stage / dest.name
+            backup = stage / (dest.name + ".old")
+            if dest.exists():
+                shutil.copyfile(dest, backup)
+            if new.exists():
+                os.replace(new, dest)
+            else:
+                dest.unlink(missing_ok=True)
+            changed.append((dest, backup))
+    except BaseException:
+        for dest, backup in reversed(changed):
+            if backup.exists():
+                os.replace(backup, dest)
+            else:
+                dest.unlink(missing_ok=True)
+        raise
+
 
 def merge_full_audio():
-    """Main function: Process the complete audio merging process"""
-    console.print("\n[bold cyan]🎬 Starting audio merging process...[/bold cyan]")
-    
-    with console.status("[bold cyan]📊 Loading data from Excel...[/bold cyan]"):
-        df, lines, new_sub_times = load_and_flatten_data(_8_1_AUDIO_TASK)
-    console.print("[bold green]✅ Data loaded successfully[/bold green]")
-    
-    with console.status("[bold cyan]🔍 Getting audio file list...[/bold cyan]"):
-        audios = get_audio_files(df)
-    console.print(f"[bold green]✅ Found {len(audios)} audio segments[/bold green]")
-    
-    with console.status("[bold cyan]📝 Generating subtitle file...[/bold cyan]"):
-        create_srt_subtitle()
-    
-    if not any(os.path.isfile(path) for path in audios):
-        raise FileNotFoundError("No dubbed audio segments were generated")
-    
-    console.print("[bold cyan]🔄 Starting audio merge process...[/bold cyan]")
-    merged_audio = merge_audio_segments(audios, new_sub_times)
-    
-    with console.status("[bold cyan]💾 Exporting final audio file...[/bold cyan]"):
-        merged_audio.export(DUB_VOCAL_FILE, format="mp3", parameters=["-ar", "16000", "-b:a", "64k"])
-    console.print(f"[bold green]✅ Audio file successfully merged![/bold green]")
-    console.print(f"[bold green]📁 Output file: {DUB_VOCAL_FILE}[/bold green]")
+    df, lines, times = load_and_flatten_data(_8_1_AUDIO_TASK)
+    if df.empty or df.number.duplicated().any() or not pd.api.types.is_integer_dtype(df.number):
+        raise ValueError("Expected unique integer cue numbers")
+    speeds = []
+    for row in df.itertuples():
+        count = len(parse_task_literal(row.lines))
+        speed = float(getattr(row, "speed_factor", 1.))
+        if not count or count != len(parse_task_literal(row.new_sub_times)) or not 0 < speed < math.inf:
+            raise ValueError(f"Invalid checkpoint for cue {row.number}")
+        speeds.extend([speed] * count)
+    files = get_audio_files(df)
+    targets = list(map(Path, (DUB_VOCAL_FILE, DUB_SUB_FILE, DUB_SRC_SUB_FILE)))
+    with tempfile.TemporaryDirectory(dir=targets[0].parent) as folder:
+        stage = Path(folder)
+        audio, sub, source = [stage / path.name for path in targets]
+        _subtitles(df, lines, times, sub, source)
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", "-f", "s16le", "-ar", str(RATE),
+               "-ac", "1", "-i", "pipe:0", "-c:a", "libmp3lame", "-b:a", "64k", str(audio)]
+        with subprocess.Popen(cmd, stdin=subprocess.PIPE) as encoder:
+            try:
+                _stream(encoder.stdin, files, times, stage, speeds)
+                encoder.stdin.close()
+                if encoder.wait() or not audio.is_file() or not audio.stat().st_size:
+                    raise RuntimeError("Dub encoding failed")
+            except BaseException:
+                encoder.kill()
+                raise
+        check_cancel()
+        _publish(stage, targets)
+
 
 if __name__ == "__main__":
     merge_full_audio()
