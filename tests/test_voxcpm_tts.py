@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
+from pydub.generators import Sine
 
 from core.tts_backend import voxcpm_tts as voxcpm
 
@@ -172,7 +173,7 @@ def test_voxcpm_voice_clone_sends_reference_without_transcript(tmp_path):
     response = SimpleNamespace(status_code=400, text="bad request", close=Mock())
     settings = {"api_key": "test-key", "model_id": "VoxCPM2", "mode": "clone"}
     with patch.object(voxcpm, "load_key_or", return_value=settings), patch.object(
-        voxcpm, "_get_reference_audio", return_value=(reference, 1)
+        voxcpm, "_get_reference_context", return_value=(reference, "")
     ), patch.object(
         voxcpm, "_reference_audio_data_uri", return_value="data:audio/wav;base64,AA=="
     ), patch.object(voxcpm.requests, "post", return_value=response) as post:
@@ -191,7 +192,7 @@ def test_voxcpm_voice_clone_prefers_uploaded_reference(tmp_path):
     response = SimpleNamespace(status_code=400, text="bad request", close=Mock())
     settings = {"api_key": "test-key", "model_id": "VoxCPM2", "mode": "clone"}
     with patch.object(voxcpm, "load_key_or", return_value=settings), patch.object(
-        voxcpm, "_get_reference_audio", side_effect=AssertionError("automatic reference used")
+        voxcpm, "_get_reference_context", side_effect=AssertionError("automatic reference used")
     ), patch.object(
         voxcpm, "_reference_audio_data_uri", return_value="data:audio/wav;base64,AA=="
     ), patch.object(voxcpm.requests, "post", return_value=response) as post:
@@ -320,7 +321,7 @@ def test_voxcpm_mode_resolution(settings, expected):
     assert voxcpm._resolve_mode(settings) == expected
 
 
-def test_reference_context_rejects_missing_transcript(tmp_path, monkeypatch):
+def test_reference_context_skips_missing_transcript(tmp_path, monkeypatch):
     import pandas as pd
 
     reference = tmp_path / "output" / "audio" / "refers" / "1.wav"
@@ -328,8 +329,7 @@ def test_reference_context_rejects_missing_transcript(tmp_path, monkeypatch):
     reference.write_bytes(_wav_bytes())
     task_df = pd.DataFrame([{"number": 1, "origin": float("nan")}])
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(ValueError, match="source transcript"):
-        voxcpm._get_reference_context(1, task_df)
+    assert voxcpm._get_reference_context(1, task_df) is None
 
 
 def test_reference_context_prefers_current_segment_after_extraction(tmp_path, monkeypatch):
@@ -347,10 +347,90 @@ def test_reference_context_prefers_current_segment_after_extraction(tmp_path, mo
     def extract():
         refers.mkdir(parents=True)
         (refers / "1.wav").write_bytes(_wav_bytes())
-        (refers / "2.wav").write_bytes(_wav_bytes())
+        Sine(880).to_audio_segment(duration=500).export(refers / "2.wav", format="wav").close()
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(_9_refer_audio, "extract_refer_audio_main", extract)
     path, text = voxcpm._get_reference_context(2, task_df)
     assert path.name == "2.wav"
     assert text == "Current transcript."
+
+
+@pytest.mark.parametrize("mode", ["clone", "high_fidelity"])
+@pytest.mark.parametrize("failure", ["missing", "silent", "broken", "overlap", "no_transcript"])
+def test_automatic_reference_is_always_from_the_target_voice(tmp_path, monkeypatch, mode, failure):
+    import pandas as pd
+    from core import _9_refer_audio
+
+    monkeypatch.chdir(tmp_path)
+    folder = Path("output/audio/refers")
+    folder.mkdir(parents=True)
+    for n, freq in [(1, 440), (2, 600), (3, 880)]:
+        Sine(freq, sample_rate=16000).to_audio_segment(duration=500).export(folder / f"{n}.wav", format="wav").close()
+    target = folder / "2.wav"
+    if failure == "missing":
+        target.unlink()
+    elif failure == "silent":
+        target.write_bytes(_wav_bytes())
+    elif failure == "broken":
+        target.write_bytes(b"broken")
+    monkeypatch.setattr(_9_refer_audio, "extract_refer_audio_main", lambda: None)
+    tasks = pd.DataFrame({"number": [1, 2, 3], "speaker_id": ["Alice", "Bob", "Bob"],
+                          "reference_clean": [True, failure != "overlap", True],
+                          "origin": ["Alice.", "" if failure == "no_transcript" else "Bob.", "Bob again."]})
+    settings = {"api_key": "offline", "mode": mode}
+    monkeypatch.setattr(voxcpm, "load_key_or", lambda *args: settings)
+    sent = []
+
+    def post(url, **kwargs):
+        sent.append(kwargs["json"])
+        return SimpleNamespace(status_code=200, close=lambda: None, iter_lines=lambda: _sse_lines(
+            _event("speech.audio.delta", audio=base64.b64encode(_streamed_wav_bytes()).decode()),
+            _event("speech.audio.done")))
+
+    monkeypatch.setattr(voxcpm.requests, "post", post)
+    voxcpm.voxcpm_tts_for_videolingo("Translated", "line.wav", 2, tasks)
+    expected = 2 if failure == "no_transcript" and mode == "clone" else 3
+    assert sent[-1]["ref_audio"] == voxcpm._reference_audio_data_uri(folder / f"{expected}.wav")
+    if mode == "high_fidelity":
+        assert sent[-1]["prompt_text"] == "Bob again."
+        assert sent[-1]["prompt_audio"] == sent[-1]["ref_audio"]
+    else:
+        assert "prompt_audio" not in sent[-1]
+    # No clean clip left for Bob. Never borrow 1.wav, even without speaker metadata.
+    target.unlink(missing_ok=True)
+    (folder / "3.wav").unlink()
+    for df in [tasks, tasks.drop(columns=["speaker_id", "reference_clean"]), tasks.assign(speaker_id=None)]:
+        voxcpm.voxcpm_tts_for_videolingo("Fallback", "fallback.wav", 2, df)
+        assert not {"ref_audio", "prompt_text", "prompt_audio"}.intersection(sent[-1])
+    voxcpm.voxcpm_tts_for_videolingo("Next", "next.wav", 1, tasks)
+    assert sent[-1]["ref_audio"] == voxcpm._reference_audio_data_uri(folder / "1.wav")
+    assert len(sent) == 5
+
+
+@pytest.mark.parametrize("mode, manual, labelled", [
+    ("clone", False, True), ("high_fidelity", False, True),
+    ("default", False, False), ("clone", True, False),
+])
+def test_only_automatic_cloning_preserves_short_speaker_turns(mode, manual, labelled, monkeypatch, tmp_path):
+    import pandas as pd
+    from core import _8_1_audio_task as tasks
+    from core.utils import dub_speakers
+
+    words = tmp_path / "words.xlsx"
+    pd.DataFrame({"start": [0, .4], "end": [.4, 1], "speaker_id": ["A", "B"]}).to_excel(words, index=False)
+    monkeypatch.setattr(dub_speakers, "_2_CLEANED_CHUNKS", words)
+    if manual:
+        voxcpm.MANUAL_REFERENCE_AUDIO_PATH.parent.mkdir(parents=True)
+        voxcpm.MANUAL_REFERENCE_AUDIO_PATH.write_bytes(_wav_bytes())
+    cue = tmp_path / "example.srt"
+    cue.write_text("1\n00:00:00,000 --> 00:00:00,400\nHello\n\n2\n00:00:00,400 --> 00:00:01,000\nHi\n")
+    monkeypatch.setattr(tasks, "TRANS_SUBS_FOR_AUDIO_FILE", cue)
+    monkeypatch.setattr(tasks, "SRC_SUBS_FOR_AUDIO_FILE", cue)
+    monkeypatch.setattr(tasks, "load_key", {"tts_method": "voxcpm", "min_subtitle_duration": 1}.get)
+    monkeypatch.setattr(tasks, "load_key_or", lambda key, default: {"mode": mode})
+    result = tasks.process_srt()
+    if labelled:
+        assert result.speaker_id.tolist() == ["A", "B"]
+    else:
+        assert "speaker_id" not in result and len(result) == 1

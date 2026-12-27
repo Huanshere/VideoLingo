@@ -3,16 +3,22 @@
 import base64
 import io
 import json
+import logging
+from threading import Lock
 import os
 import tempfile
 import wave
 from pathlib import Path
 
+import pandas as pd
 import requests
+from pydub.exceptions import CouldntDecodeError
 from pydub import AudioSegment
 
 from core.utils import check_cancel
 from core.utils.config_utils import load_key_or
+logger = logging.getLogger(__name__)
+_EXTRACTION_LOCK = Lock()
 DEFAULT_BASE_URL = "https://api.modelbest.cn/v1"
 DEFAULT_MODEL_ID = "VoxCPM2"
 MAX_REFERENCE_AUDIO_BYTES = 5 * 1024 * 1024
@@ -147,32 +153,52 @@ def _resolve_mode(settings: dict) -> str:
     return "clone"
 
 
-def _get_reference_audio(number: int) -> tuple[Path, int]:
-    current_dir = Path.cwd()
-    reference_path = current_dir / "output" / "audio" / "refers" / f"{number}.wav"
-    reference_number = number
-    if not reference_path.exists():
-        from core._9_refer_audio import extract_refer_audio_main
+def _reference_candidates(number, task_df):
+    """Only a known speaker can borrow another cue's recording."""
+    if task_df is None:
+        return [(number, "")]
+    target = task_df.loc[task_df["number"] == number]
+    if len(target) != 1:
+        return []
+    candidates = target
+    column = next((key for key in ("speaker_id", "speaker") if key in task_df), None)
+    if column:
+        speaker = target.iloc[0][column]
+        if pd.isna(speaker):
+            return []
+        others = task_df.loc[(task_df[column] == speaker) & (task_df["number"] != number)]
+        candidates = pd.concat([target, others])
+    if "reference_clean" in candidates:
+        candidates = candidates[candidates.reference_clean.eq(True)]
+    return [(row.number, getattr(row, "origin", "")) for row in candidates.itertuples()]
 
-        extract_refer_audio_main()
-    if not reference_path.exists():
-        reference_path = current_dir / "output" / "audio" / "refers" / "1.wav"
-        reference_number = 1
-    if not reference_path.exists():
-        raise FileNotFoundError(f"VoxCPM reference audio was not created: {reference_path}")
 
-    return reference_path, reference_number
-
-
-def _get_reference_context(number: int, task_df) -> tuple[Path, str]:
-    reference_path, reference_number = _get_reference_audio(number)
-
-    row = task_df.loc[task_df["number"] == reference_number, "origin"]
-    prompt_value = row.iloc[0] if not row.empty else None
-    prompt_text = prompt_value.strip() if isinstance(prompt_value, str) else ""
-    if not prompt_text:
-        raise ValueError(f"VoxCPM needs source transcript text for segment {reference_number}")
-    return reference_path, prompt_text
+def _get_reference_context(number, task_df, *, require_text=True):
+    folder = Path.cwd() / "output" / "audio" / "refers"
+    for candidate, origin in _reference_candidates(number, task_df):
+        check_cancel()
+        text = origin.strip() if isinstance(origin, str) else ""
+        if require_text and not text:
+            continue
+        path = folder / f"{candidate}.wav"
+        if candidate == number and not path.is_file():
+            from core._9_refer_audio import extract_refer_audio_main
+            with _EXTRACTION_LOCK:
+                check_cancel()
+                if not path.is_file():
+                    try:
+                        extract_refer_audio_main()
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        logger.warning("VoxCPM cue %s: reference extraction failed: %s", number, exc)
+        if not path.is_file():
+            continue
+        try:
+            clip = AudioSegment.from_wav(str(path)).set_channels(1)
+        except (OSError, ValueError, EOFError, CouldntDecodeError):
+            continue
+        if 250 <= len(clip) <= MAX_REFERENCE_AUDIO_DURATION_MS and clip.dBFS >= -50:
+            return path, text
+    return None
 
 
 def _get_manual_reference_context(settings: dict) -> tuple[Path, str] | None:
@@ -208,27 +234,27 @@ def voxcpm_tts_for_videolingo(text: str, save_as: str, number: int, task_df) -> 
 
     mode = _resolve_mode(settings)
     if mode != "default":
-        try:
-            manual_reference = _get_manual_reference_context(settings)
-            if manual_reference is not None:
-                reference_path, prompt_text = manual_reference
-                if mode == "high_fidelity" and not prompt_text:
-                    raise ValueError(
-                        "VoxCPM high-fidelity cloning needs the exact transcript of the uploaded reference audio"
-                    )
-            elif mode == "high_fidelity":
-                reference_path, prompt_text = _get_reference_context(number, task_df)
-            else:
-                reference_path, _ = _get_reference_audio(number)
-                prompt_text = ""
-            reference_audio = _reference_audio_data_uri(reference_path)
-        except (FileNotFoundError, ValueError, TypeError, AttributeError) as exc:
-            raise VoxCPMFatalError(str(exc)) from exc
-        payload["ref_audio"] = reference_audio
-        if mode == "high_fidelity":
-            payload["prompt_audio"] = reference_audio
-            payload["prompt_text"] = prompt_text
+        manual = _get_manual_reference_context(settings)
+        context = manual or _get_reference_context(number, task_df, require_text=mode == "high_fidelity")
+        if manual and mode == "high_fidelity" and not manual[1]:
+            raise VoxCPMFatalError("VoxCPM high-fidelity cloning needs the exact transcript of the uploaded reference audio")
+        if context:
+            reference_path, prompt_text = context
+            try:
+                reference_audio = _reference_audio_data_uri(reference_path)
+            except (OSError, ValueError) as exc:
+                if manual:
+                    raise VoxCPMFatalError(str(exc)) from exc
+                context = None
+        if context:
+            payload["ref_audio"] = reference_audio
+            if mode == "high_fidelity":
+                payload["prompt_audio"] = reference_audio
+                payload["prompt_text"] = prompt_text
+        else:
+            logger.warning("VoxCPM cue %s: no usable same-speaker reference, using default voice", number)
 
+    check_cancel()
     response = requests.post(
         f"{base_url}/audio/speech",
         headers={
