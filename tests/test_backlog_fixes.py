@@ -199,7 +199,9 @@ def _refer_audio(monkeypatch, tmp_path):
     monkeypatch.setattr(refer, "find_spec", lambda name: None)
     monkeypatch.setattr(refer.pd, "read_excel", lambda path: pd.DataFrame(
         {"number": [1, 2], "start_time": ["00:00:00,000", "00:00:01,000"], "end_time": ["00:00:01,000", "00:00:02,000"]}))
-    monkeypatch.setattr(refer.sf, "read", lambda path: (np.zeros(32000, dtype="float32"), 16000))
+    source = tmp_path / "raw.wav"
+    refer.sf.write(source, np.zeros(32000, dtype="float32"), 16000)
+    monkeypatch.setattr(refer, "_RAW_AUDIO_FILE", str(source))
     return refer, refers, segs
 
 
@@ -216,21 +218,24 @@ def test_refer_audio_is_skipped_when_references_exist(monkeypatch, tmp_path):
     refer, refers, _ = _refer_audio(monkeypatch, tmp_path)
     refers.mkdir()
     for name in ("1.wav", "2.wav"):
-        (refers / name).write_bytes(b"existing")
+        refer.sf.write(refers / name, [0.25] * 16000, 16000)
 
     refer.extract_refer_audio_main()
 
-    assert {path.name: path.read_bytes() for path in refers.iterdir()} == {"1.wav": b"existing", "2.wav": b"existing"}
+    for path in refers.iterdir():
+        with refer.sf.SoundFile(path) as stream:
+            assert stream.read().mean() == .25
 
 
 def test_interrupted_reference_extraction_is_completed(monkeypatch, tmp_path):
     refer, refers, _ = _refer_audio(monkeypatch, tmp_path)
     refers.mkdir()
-    (refers / "1.wav").write_bytes(b"existing")
+    refer.sf.write(refers / "1.wav", [0.25] * 16000, 16000)
 
     refer.extract_refer_audio_main()
 
-    assert (refers / "1.wav").read_bytes() == b"existing"
+    with refer.sf.SoundFile(refers / "1.wav") as stream:
+        assert stream.read().mean() == .25
     assert (refers / "2.wav").stat().st_size > 0
 
 

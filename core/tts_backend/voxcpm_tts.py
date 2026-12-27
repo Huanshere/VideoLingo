@@ -15,6 +15,7 @@ import requests
 from pydub.exceptions import CouldntDecodeError
 from pydub import AudioSegment
 
+from core.tts_backend.reference_candidates import reference_candidates
 from core.utils import check_cancel
 from core.utils.config_utils import load_key_or
 logger = logging.getLogger(__name__)
@@ -153,29 +154,9 @@ def _resolve_mode(settings: dict) -> str:
     return "clone"
 
 
-def _reference_candidates(number, task_df):
-    """Only a known speaker can borrow another cue's recording."""
-    if task_df is None:
-        return [(number, "")]
-    target = task_df.loc[task_df["number"] == number]
-    if len(target) != 1:
-        return []
-    candidates = target
-    column = next((key for key in ("speaker_id", "speaker") if key in task_df), None)
-    if column:
-        speaker = target.iloc[0][column]
-        if pd.isna(speaker):
-            return []
-        others = task_df.loc[(task_df[column] == speaker) & (task_df["number"] != number)]
-        candidates = pd.concat([target, others])
-    if "reference_clean" in candidates:
-        candidates = candidates[candidates.reference_clean.eq(True)]
-    return [(row.number, getattr(row, "origin", "")) for row in candidates.itertuples()]
-
-
 def _get_reference_context(number, task_df, *, require_text=True):
     folder = Path.cwd() / "output" / "audio" / "refers"
-    for candidate, origin in _reference_candidates(number, task_df):
+    for candidate, origin in reference_candidates(number, task_df):
         check_cancel()
         text = origin.strip() if isinstance(origin, str) else ""
         if require_text and not text:

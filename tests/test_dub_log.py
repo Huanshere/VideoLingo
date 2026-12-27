@@ -23,6 +23,7 @@ def test_partial_append_keeps_complete_answers_and_original(log, tail):
     save(0)
     damaged = log.read_bytes().rstrip(b"]") + tail
     log.write_bytes(damaged)
+    llm._answers.clear()  # a restart: on Windows the size and time of the file can still be the same
     assert llm._load_cache("0", "json", "default") == {"id": 0}
     save(1)
     assert len(json.loads(log.read_text())) == 2
