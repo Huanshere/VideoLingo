@@ -2,6 +2,11 @@ from openai import OpenAI
 from pathlib import Path
 import base64
 import io
+import wave
+from threading import Lock
+from pydub.exceptions import CouldntDecodeError
+from core.tts_backend.reference_candidates import reference_candidates
+from core.utils.models import _8_1_AUDIO_TASK, _AUDIO_REFERS_DIR
 from pydub import AudioSegment
 from core.utils import *
 
@@ -26,41 +31,60 @@ def prepare_reference(wav_file_path, prompt_text):
     audio.export(buffer, format="wav")
     return base64.b64encode(buffer.getvalue()).decode('utf-8'), prompt_text
 
+_EXTRACTION_LOCK = Lock()
+MODEL = "FunAudioLLM/CosyVoice2-0.5B"
+
+
+def _reference(number, task_df):
+    for candidate, origin in reference_candidates(number, task_df):
+        check_cancel()
+        if not isinstance(origin, str) or not origin.strip():
+            continue
+        path = Path(_AUDIO_REFERS_DIR) / f"{candidate}.wav"
+        if candidate == number and not path.exists() and Path(_8_1_AUDIO_TASK).is_file():
+            from core._9_refer_audio import extract_refer_audio_main
+            with _EXTRACTION_LOCK:
+                check_cancel()
+                if not path.exists():
+                    try:
+                        extract_refer_audio_main()
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        rprint(f"[yellow]Could not restore reference {number}: {exc}")
+        if not path.is_file():
+            continue
+        try:
+            with wave.open(str(path)) as clip:
+                frames = clip.getnframes()
+                if not frames:
+                    continue
+                clip.setpos(frames - 1)
+                if len(clip.readframes(1)) != clip.getsampwidth() * clip.getnchannels():
+                    continue
+            return prepare_reference(path, origin)
+        except (OSError, EOFError, wave.Error, CouldntDecodeError):
+            continue
+    return None
+
+
 @except_handler("Failed to generate audio using SiliconFlow TTS")
 def cosyvoice_tts_for_videolingo(text, save_as, number, task_df):
-    prompt_text = task_df.loc[task_df['number'] == number, 'origin'].values[0]
-    API_KEY = load_key("sf_cosyvoice2.api_key")
-    # 设置参考音频路径
-    current_dir = Path.cwd()
-    ref_audio_path = current_dir / f"output/audio/refers/{number}.wav"
-    
-    # 如果参考音频不存在，使用第一个音频作为备选
-    if not ref_audio_path.exists():
-        ref_audio_path = current_dir / f"output/audio/refers/{task_df['number'].iloc[0]}.wav"
-        if not ref_audio_path.exists():
-            try:
-                from core._9_refer_audio import extract_refer_audio_main
-                print(f"参考音频文件不存在，尝试提取: {ref_audio_path}")
-                extract_refer_audio_main()
-            except Exception as e:
-                print(f"提取参考音频失败: {str(e)}")
-                raise
-        prompt_text = task_df['origin'].iloc[0]
+    reference = _reference(number, task_df)
+    if reference:
+        audio, transcript = reference
+        options = {"voice": "", "extra_body": {"references": [
+            {"audio": f"data:audio/wav;base64,{audio}", "text": transcript}
+        ]}}
+    else:
+        rprint(f"[yellow]No clean reference for cue {number}, using preset voice")
+        options = {"voice": f"{MODEL}:alex"}
 
-    reference_base64, prompt_text = prepare_reference(ref_audio_path, prompt_text)
-    client = OpenAI(api_key=API_KEY, base_url="https://api.siliconflow.cn/v1")
-
+    client = OpenAI(api_key=load_key("sf_cosyvoice2.api_key"), base_url="https://api.siliconflow.cn/v1",
+                    timeout=180, max_retries=0)
     save_path = Path(save_as)
     save_path.parent.mkdir(parents=True, exist_ok=True)
-
+    check_cancel()
     with client.audio.speech.with_streaming_response.create(
-        model="FunAudioLLM/CosyVoice2-0.5B",
-        voice="",
-        input=text,
-        response_format="wav",
-        extra_body={"references": [{"audio": f"data:audio/wav;base64,{reference_base64}", "text": prompt_text}]}
+        model=MODEL, input=text, response_format="wav", **options
     ) as response:
         response.stream_to_file(save_path)
-    
-    print(f"音频已成功保存至: {save_path}")
     return True

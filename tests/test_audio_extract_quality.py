@@ -155,9 +155,11 @@ def test_normalize_survives_silence(tmp_path):
 # ---------------------------------------------------------------------------
 
 def test_custom_voice_reference_is_merged_at_44k(tmp_path):
+    from threading import Lock
     from pydub import AudioSegment
     from pydub.generators import Sine
     namespace = load('core/tts_backend/sf_fishtts.py', {'merge_audio'}, {
+        "Lock": Lock,
         'AudioSegment': AudioSegment, 'os': os, 'rprint': lambda *args: None,
         'except_handler': lambda *args, **kwargs: (lambda func: func),
     }, keep_assign=True)

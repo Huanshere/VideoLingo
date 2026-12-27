@@ -109,7 +109,7 @@ def test_cosyvoice_gets_the_text_of_its_reference_audio(monkeypatch, tmp_path, c
     refers = tmp_path / "output/audio/refers"
     refers.mkdir(parents=True)
     for name in clips:
-        (refers / name).touch()
+        cosyvoice.AudioSegment.silent(duration=500).export(refers / name, format="wav")
     used = []
 
     def prepare(path, text):
@@ -120,7 +120,7 @@ def test_cosyvoice_gets_the_text_of_its_reference_audio(monkeypatch, tmp_path, c
     monkeypatch.setattr(cosyvoice, "load_key", lambda key: "key")
     monkeypatch.setattr(cosyvoice, "prepare_reference", prepare)
     with pytest.raises(ValueError, match="enough"):
-        cosyvoice.cosyvoice_tts_for_videolingo("Hello", "out.wav", 4, TASKS)
+        cosyvoice.cosyvoice_tts_for_videolingo("Hello", "out.wav", 4, TASKS.assign(speaker_id=["A", "A"]))
     assert used == [spoken]
 
 
