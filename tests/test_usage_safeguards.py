@@ -72,6 +72,12 @@ def test_official_deepseek_thinking_parameter_is_configurable(monkeypatch):
     assert ask_gpt_module._deepseek_extra_body('https://proxy.example/api.deepseek.com/v1') is None
 
 
+@pytest.mark.parametrize('value, sent', [(False, 'disabled'), (True, 'enabled'), ('enabled', 'enabled')])
+def test_thinking_accepts_yaml_booleans(monkeypatch, value, sent):
+    monkeypatch.setattr(ask_gpt_module, 'load_key_or', lambda key, default: value)
+    assert ask_gpt_module._deepseek_extra_body('https://api.deepseek.com') == {'thinking': {'type': sent}}
+
+
 @pytest.fixture
 def llm(tmp_path, monkeypatch):
     """A fake LLM: every reply costs 100 tokens. state["reply"] is its content, state["sent"] the requests."""
@@ -109,6 +115,25 @@ def test_limit_stops_new_requests_but_serves_cached_replies(llm):
     llm['limit'] = 300
     ask('three', resp_type='json')
     assert len(llm['sent']) == 3
+
+
+def test_usage_file_saved_with_a_bom_still_counts(llm, tmp_path):
+    llm['limit'] = 100
+    (tmp_path / 'log').mkdir()
+    (tmp_path / 'log' / 'usage.json').write_text('{"total_tokens": 100}', encoding='utf-8-sig')
+    with pytest.raises(NonRetryableError, match='100 >= 100'):
+        ask_gpt_module.ask_gpt('one')
+
+
+def test_unreadable_usage_stops_without_a_retry(llm, tmp_path, monkeypatch):
+    from core.utils import decorator
+    monkeypatch.setattr(decorator.time, 'sleep', lambda seconds: pytest.fail('must not retry'))
+    llm['limit'] = 100
+    (tmp_path / 'log').mkdir()
+    (tmp_path / 'log' / 'usage.json').write_text('')
+    with pytest.raises(NonRetryableError, match='could not be read'):
+        ask_gpt_module.ask_gpt('one')
+    assert llm['sent'] == []
 
 
 def test_rejected_replies_count_towards_the_limit(llm, monkeypatch):

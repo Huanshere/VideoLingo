@@ -26,7 +26,7 @@ USAGE_FILE = os.path.join(GPT_LOG_FOLDER, 'usage.json')
 def _load_usage():
     if not os.path.exists(USAGE_FILE):
         return {'requests': 0, 'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0}
-    with open(USAGE_FILE, 'r', encoding='utf-8') as f:
+    with open(USAGE_FILE, 'r', encoding='utf-8-sig') as f:  # Notepad adds a BOM
         return json.load(f)
 
 
@@ -34,8 +34,12 @@ def _check_usage_limit():
     max_tokens = int(load_key_or('api.max_total_tokens', 0) or 0)
     if max_tokens <= 0:
         return
-    with USAGE_LOCK:
-        total_tokens = int(_load_usage().get('total_tokens', 0))
+    try:
+        with USAGE_LOCK:
+            total_tokens = int(_load_usage().get('total_tokens', 0))
+    except (OSError, ValueError) as e:
+        raise NonRetryableError(f"The LLM usage in {USAGE_FILE} could not be read: {e}. "
+                                "Delete the file to count from zero.") from e
     if total_tokens >= max_tokens:
         raise NonRetryableError(
             f"LLM token limit reached: {total_tokens} >= {max_tokens}. "
@@ -71,6 +75,8 @@ def _deepseek_extra_body(base_url):
     if urlparse(base_url).hostname != 'api.deepseek.com':
         return None
     thinking = load_key_or('api.thinking', 'disabled')
+    if isinstance(thinking, bool):  # true, false, on and off without quotes in config.yaml
+        thinking = 'enabled' if thinking else 'disabled'
     return {'thinking': {'type': thinking}}
 
 _answers = {}  # path of a log -> (version of the file, {(prompt, resp_type): resp})
