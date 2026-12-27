@@ -2,18 +2,19 @@
 
 The default Qwen installation requires no manual FFmpeg download, package-manager
 command, administrator permission, or system PATH change. Run `uv run start.py` as
-documented in the README. Its `installer.py` stage installs `static-ffmpeg==3.0`
-and fetches FFmpeg and ffprobe automatically. The binaries live inside that
-Python environment's `static_ffmpeg/bin` directory.
+documented in the README. Its `installer.py` stage fetches FFmpeg and ffprobe with
+`ffmpeg_download.py` into the user's cache folder (`%LOCALAPPDATA%\VideoLingo\ffmpeg`
+on Windows, `~/.cache/VideoLingo/ffmpeg` on Linux, `~/Library/Caches/VideoLingo/ffmpeg`
+on macOS), so every VideoLingo folder on the computer uses the same copy. The
+validation notes below predate this and used `static-ffmpeg` with the same archives.
 
 The provider offers Windows x86_64, Linux x86_64/aarch64 and macOS Intel/Apple
 Silicon binaries. VideoLingo's own platform requirements still apply (notably
 macOS 14+ Apple Silicon for the default MLX stack). This is automatic provisioning,
-not removal of the FFmpeg engine. Setup needs access to PyPI and the provider's
-GitHub download URLs. A download failure fails setup with a retry instruction;
-rerun `uv run start.py` once connectivity is restored. Partial downloads
-without both tools are fetched again, including a read/execute-only executable
-left by an interrupted extraction. Normal imports, app launch and `--check`
+not removal of the FFmpeg engine. The archives come from GitHub; when it is blocked,
+stalls or is very slow, setup uses the npmmirror copy (FFmpeg 6.1.1) instead. If both
+fail, setup stops with a retry instruction; rerun `uv run start.py` once connectivity
+is restored. An interrupted download leaves nothing behind. Normal imports, app launch and `--check`
 never download, so installed media tools work offline.
 
 `runtime_libraries.configure_ffmpeg()` prepends the managed directory to the

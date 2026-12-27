@@ -152,6 +152,8 @@ uv run start.py
 
 To start it later, run `uv run start.py` again from the VideoLingo folder. Apple Silicon uses MLX; Intel Macs use CPU recognition. By default, Intel Mac dubbing uses the new voice without the original background sound.
 
+Before installing, it tests the latency and download speed of the official sources and of mirrors in mainland China (eight PyPI mirrors and two PyTorch mirrors) and recommends one; press Enter to accept. The choice is remembered in VideoLingo's cache for 90 days while that source answers, and does not change your pip configuration. If you have already configured an index for pip, it is kept. `setup_env.py` and `installer.py` use the official sources by default when run directly; choose with `--network auto` (take the faster ones), `ask`, `mirror` or `direct`. Setup messages follow the language of your system.
+
 ![tutorial](./en_page.png)
 
 <a id="asr-runtime"></a>
@@ -219,10 +221,10 @@ Up to 100 phrases go into one request, each in its own 24 s slot padded with sil
 
 | What | Location | Shared with other tools |
 |:-----|:---------|:------------------------|
-| Python environment | `.venv` in the project folder, or `~/.venvs/videolingo` with `setup_env.py --shared` (found first by `start.py` and `OneKeyStart.bat`) | No. WhisperX, if used, must be installed into this environment |
+| Python environment | `.venv` in the project folder by default, or `~/.venvs/videolingo` with `--shared` | No. WhisperX, if used, must be installed into this environment |
 | Recognition models (Qwen, WhisperX, aligners) | Hugging Face cache: `~/.cache/huggingface/hub`, or `$HF_HOME/hub` when `HF_HOME` is set | Yes. Every Hugging Face tool reads the same cache |
 | Pre-placed models | `model_dir` in `config.yaml` (default `_model_cache`), checked before the cache. Qwen uses `_model_cache/<last part of the repo id>` (for example `_model_cache/Qwen3-ASR-1.7B`). WhisperX uses `_model_cache/<model name>` (for example `_model_cache/large-v3`; with recognition language `zh`, `_model_cache/Belle-whisper-large-v3-zh-punct-fasterwhisper`) | Only by copying |
-| FFmpeg and ffprobe | Downloaded into the environment by the installer, or the folder in `VIDEOLINGO_FFMPEG_DIR` | Yes, with `VIDEOLINGO_FFMPEG_DIR` |
+| FFmpeg and ffprobe | Downloaded once per computer into the user cache folder (`%LOCALAPPDATA%\VideoLingo\ffmpeg`, `~/.cache/VideoLingo/ffmpeg` or `~/Library/Caches/VideoLingo/ffmpeg`), or the folder in `VIDEOLINGO_FFMPEG_DIR` | Yes |
 
 The installer does not set environment variables.
 

@@ -15,7 +15,7 @@ import shutil
 from rich import print as rprint
 from rich.markup import escape
 
-from .config_utils import load_key_or, update_key
+from .config_utils import load_key_or, save_settings
 
 # An empty font name stands for the built-in typesetting (the default font of the system without it)
 DEFAULT_STYLE = {
@@ -85,18 +85,10 @@ def get_subtitle_style(kind):
 
 def save_subtitle_style(style):
     """Write the changed values one by one, so that the comments of config.yaml are kept."""
-    changes = [
-        (kind, key) for kind in style for key, value in style[kind].items()
+    save_settings({
+        f"subtitle.style.{kind}.{key}": value for kind in style for key, value in style[kind].items()
         if value != get_subtitle_style(kind).get(key)
-    ]
-    try:
-        if all(update_key(f"subtitle.style.{kind}.{key}", style[kind][key], add_missing=True) for kind, key in changes):
-            return
-    except KeyError:
-        pass
-    # A config.yaml from before this setting, or one with a broken `style`
-    update_key("subtitle.style", style, add_missing=True)
-
+    })
 
 def get_force_style(kind):
     """The `force_style` of the subtitles filter of ffmpeg."""
