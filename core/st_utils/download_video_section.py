@@ -1,3 +1,4 @@
+import math
 import os
 import re
 import shutil
@@ -22,7 +23,7 @@ from translations.translations import translate as t
 OUTPUT_DIR = "output"
 
 def _format_duration(duration):
-    if duration is None:
+    if duration is None or not math.isfinite(duration):
         return "-"
     duration = int(duration)
     hours, remainder = divmod(duration, 3600)
@@ -37,7 +38,7 @@ def _format_upload_date(upload_date):
 
 def _markdown_text(value):
     """Text of a video shown as it is, without its characters acting as Markdown."""
-    return re.sub(r"([\\`*_{}\[\]()<>#+\-.!|~$:])", r"\\\1", str(value))
+    return re.sub(r"([\\`*_{}\[\]()<>#+\-.!|~$:&])", r"\\\1", str(value))
 
 def _render_youtube_metadata(metadata):
     st.subheader(t("Video Information"))

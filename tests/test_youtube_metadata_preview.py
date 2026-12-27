@@ -92,6 +92,15 @@ def test_preview_shows_the_title_as_plain_text(monkeypatch, tmp_path):
     assert title == r'**Title**: \*5\* tips \[here\]\(https\://example\.com\)'
 
 
+def test_preview_of_a_stream_without_an_end(monkeypatch, tmp_path):
+    app = _preview_app(monkeypatch, tmp_path, lambda url: {'title': 'Live &copy; 24/7', 'duration': float('inf')})
+
+    shown = [item.value for item in app.markdown]
+    assert r'**Title**: Live \&copy; 24/7' in shown
+    assert '**Duration**: -' in shown
+    assert not app.error
+
+
 def test_preview_explains_how_to_sign_in(monkeypatch, tmp_path):
     def sign_in(url):
         raise RuntimeError("Sign in to confirm you're not a bot. Use --cookies")
