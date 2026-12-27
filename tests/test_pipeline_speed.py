@@ -32,7 +32,11 @@ def test_log_stays_a_json_list(log):
     assert log.read_text(encoding="utf-8") == json.dumps(entries, ensure_ascii=False, indent=4)
 
 
-@pytest.mark.parametrize("old", ["[]", '[\r\n    {"prompt": "old", "resp_type": "json", "resp": {"n": 9}}\r\n]', '[{"prompt": "old", "resp_type": "json", "resp": {"n": 9}}]\n'])
+@pytest.mark.parametrize("old", [
+    "", "[]", "\ufeff[]",
+    '[\r\n    {"prompt": "old", "resp_type": "json", "resp": {"n": 9}}\r\n]',
+    '[{"prompt": "old", "resp_type": "json", "resp": {"n": 9}}]   \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n',
+])
 def test_logs_of_earlier_versions_are_continued(log, old):
     log.parent.mkdir(parents=True)
     log.write_bytes(old.encode())
@@ -68,6 +72,8 @@ def test_lines_are_placed_at_their_time(monkeypatch, tmp_path):
     times = [[0.2504, 0.75], [1.0, 1.5], [2.0007, 2.5], [2.5, 3.0]]
     merged = merge.merge_audio_segments(files, times)  # line 1 is missing
     assert (merged.frame_rate, merged.channels, len(merged)) == (24000, 1, 3001)
+    empty = merge.merge_audio_segments([str(tmp_path / "missing.wav")], [[0.0, 0.5]])
+    assert (empty.frame_rate, len(empty)) == (16000, 0)
     assert merged[:250].rms == merged[760:2000].rms == 0
     assert min(merged[260:740].rms, merged[2010:2490].rms, merged[2510:2990].rms) > 1000
 
@@ -84,4 +90,6 @@ def test_duration_of_wav_files_needs_no_ffmpeg(monkeypatch, tmp_path):
     assert audio_preprocess.get_audio_duration(mp3) == pytest.approx(1.234, abs=0.06)
     assert audio_preprocess.get_audio_duration(streamed) == pytest.approx(1.234, abs=0.02)
     monkeypatch.setattr(audio_preprocess.subprocess, "Popen", lambda *a, **k: pytest.fail("not needed"))
+    from pathlib import Path
     assert audio_preprocess.get_audio_duration(wav) == pytest.approx(1.234, abs=0.001)
+    assert audio_preprocess.get_audio_duration(Path(wav)) == pytest.approx(1.234, abs=0.001)

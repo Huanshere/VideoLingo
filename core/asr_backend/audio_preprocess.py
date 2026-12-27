@@ -108,14 +108,16 @@ def prepare_audio_for_asr(audio_file: str):
         subprocess.run(_raw_audio_command(audio_file), check=True, stderr=subprocess.PIPE)
         rprint(f"[green]🎵 Prepared <{audio_file}> as <{_RAW_AUDIO_FILE}>\n[/green]")
 
-def get_audio_duration(audio_file: str) -> float:
+def get_audio_duration(audio_file: str | os.PathLike) -> float:
     """Get the duration of an audio file, from the header of a WAV file or else with ffmpeg."""
     try:
-        with wave.open(audio_file, 'rb') as wav:
+        path = os.fspath(audio_file)
+        with wave.open(path, 'rb') as wav:
+            rate = wav.getframerate()
             size = wav.getnframes() * wav.getnchannels() * wav.getsampwidth()
-            if 0 < size <= os.path.getsize(audio_file):  # streamed files have a placeholder here
-                return wav.getnframes() / wav.getframerate()
-    except (OSError, EOFError, wave.Error):
+            if rate > 0 and 0 < size <= os.path.getsize(path):  # streamed files have a placeholder here
+                return wav.getnframes() / rate
+    except (TypeError, OSError, EOFError, wave.Error):
         pass
     cmd = ['ffmpeg', '-i', audio_file]
     process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

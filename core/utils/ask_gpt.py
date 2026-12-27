@@ -36,15 +36,17 @@ def _append_log(file, entry):
             f.write(text)
         return
     with open(file, 'rb+') as f:
-        f.seek(max(0, f.seek(0, os.SEEK_END) - 16))
+        f.seek(max(0, f.seek(0, os.SEEK_END) - 64))
         start, tail = f.tell(), f.read()
         end = tail.rfind(b'}')
         if end >= 0 and tail[end + 1:].strip() == b']':
             f.seek(start + end + 1)
             f.write(b',' + text[1:])
-        else:  # an empty list
+        else:  # an empty list, a UTF-8 BOM from Notepad, or an interrupted empty file
             f.seek(0)
-            text = json.dumps([*json.load(f), entry], ensure_ascii=False, indent=4).encode('utf-8')
+            raw = f.read().decode('utf-8-sig').strip()
+            existing = json.loads(raw) if raw else []
+            text = json.dumps([*existing, entry], ensure_ascii=False, indent=4).encode('utf-8')
             f.seek(0)
             f.write(text)
         f.truncate()
@@ -67,7 +69,7 @@ def _load_cache(prompt, resp_type, log_title):
         if answers is None or version != _version(file):
             version, answers = _version(file), {}
             if version:
-                with open(file, 'r', encoding='utf-8') as f:
+                with open(file, 'r', encoding='utf-8-sig') as f:
                     for item in json.load(f):
                         answers.setdefault((item["prompt"], item["resp_type"]), item["resp"])
             _answers[file] = (version, answers)

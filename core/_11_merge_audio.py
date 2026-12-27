@@ -58,7 +58,7 @@ def merge_audio_segments(audios, new_sub_times):
             merged.extend(bytes(max(0, round(start_time * sample_rate) * 2 - len(merged))))
             merged.extend(segment.raw_data)
 
-    return AudioSegment(data=bytes(merged), sample_width=2, frame_rate=sample_rate, channels=1)
+    return AudioSegment(data=bytes(merged), sample_width=2, frame_rate=sample_rate or 16000, channels=1)
 
 def write_srt(path, times, lines):
     with open(path, 'w', encoding='utf-8') as f:
@@ -101,8 +101,8 @@ def merge_full_audio():
     with console.status("[bold cyan]📝 Generating subtitle file...[/bold cyan]"):
         create_srt_subtitle()
     
-    if not os.path.exists(audios[0]):
-        console.print(f"[bold red]❌ Error: First audio file {audios[0]} does not exist![/bold red]")
+    if not audios or not os.path.exists(audios[0]):
+        console.print(f"[bold red]❌ Error: First audio file {audios[0] if audios else '<empty>'} does not exist![/bold red]")
         return
     
     console.print("[bold cyan]🔄 Starting audio merge process...[/bold cyan]")
