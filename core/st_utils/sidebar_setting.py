@@ -1,5 +1,6 @@
 import hashlib
 import importlib.util
+import inspect
 import time
 
 import requests
@@ -7,11 +8,13 @@ import streamlit as st
 
 from translations.translations import translate as t
 from core.tts_backend.voxcpm_tts import (
+    DEFAULT_BASE_URL, DEFAULT_MODEL_ID, MAX_REFERENCE_UPLOAD_BYTES, _resolve_mode,
     MANUAL_REFERENCE_AUDIO_PATH,
     save_voxcpm_reference_audio,
 )
 from core.utils import *
 from core.utils.ask_gpt import is_local_endpoint, normalize_base_url
+from core.st_utils.tts_settings import save_settings
 
 
 _MISSING = object()
@@ -103,7 +106,7 @@ def config_input(label, key, help=None, placeholder=None, input_type="default", 
         if default is _MISSING:
             update_key(key, val)
         else:
-            set_key(key, val)
+            save_settings({key: val})
     return val
 
 
@@ -528,7 +531,6 @@ def page_setting():
             config_input(t("OpenAI Voice"), "openai_tts.voice")
 
         elif select_tts == "fish_audio":
-            from core.st_utils.tts_settings import save_settings
             from core.tts_backend.fish_audio_tts import voice_id_of
             mode_options = {
                 "clone": t("Voice of the video"),
@@ -602,24 +604,16 @@ def page_setting():
                 config_input(
                     t("VoxCPM Model ID"),
                     "voxcpm.model_id",
-                    default="VoxCPM2",
+                    default=DEFAULT_MODEL_ID,
                 )
                 config_input(
                     t("VoxCPM Base URL"),
                     "voxcpm.base_url",
-                    default="https://api.modelbest.cn/v1",
+                    default=DEFAULT_BASE_URL,
                 )
 
             mode_options = ["default", "clone", "high_fidelity"]
-            current_mode = load_key_or("voxcpm.mode", None)
-            if current_mode not in mode_options:
-                legacy_high_fidelity = load_key_or("voxcpm.high_fidelity", None)
-                if legacy_high_fidelity is True:
-                    current_mode = "high_fidelity"
-                elif legacy_high_fidelity is False:
-                    current_mode = "default"
-                else:
-                    current_mode = "clone"
+            current_mode = _resolve_mode(load_key_or("voxcpm", {}) or {})
             mode_labels = {
                 "default": t("VoxCPM Default Voice"),
                 "clone": t("VoxCPM Voice Clone"),
@@ -645,7 +639,7 @@ def page_setting():
                 if selected_mode:
                     st.caption(mode_captions[selected_mode])
             if selected_mode and selected_mode != current_mode:
-                set_key("voxcpm.mode", selected_mode)
+                save_settings({"voxcpm.mode": selected_mode})
                 st.rerun()
 
             if selected_mode != "default":
@@ -665,7 +659,8 @@ def page_setting():
                         type=load_key("allowed_audio_formats"),
                         key=f"voxcpm_reference_audio_upload_{uploader_version}",
                         help=t("VoxCPM Reference Audio Help"),
-                        max_upload_size=50,
+                        **({"max_upload_size": MAX_REFERENCE_UPLOAD_BYTES // (1024 * 1024)}
+                           if "max_upload_size" in inspect.signature(st.file_uploader).parameters else {}),
                     )
                 if uploaded_reference is not None:
                     uploaded_bytes = uploaded_reference.getvalue()
@@ -684,7 +679,7 @@ def page_setting():
                                 reference_path.read_bytes()
                             ).hexdigest()
                             if saved_reference_id != previous_reference_id:
-                                set_key("voxcpm.prompt_text", "")
+                                save_settings({"voxcpm.prompt_text": ""})
                                 prompt_version += 1
                                 st.session_state["_voxcpm_prompt_version"] = prompt_version
                             st.session_state["_voxcpm_reference_upload_id"] = upload_id
@@ -700,7 +695,7 @@ def page_setting():
                         width="stretch",
                     ):
                         reference_path.unlink(missing_ok=True)
-                        set_key("voxcpm.prompt_text", "")
+                        save_settings({"voxcpm.prompt_text": ""})
                         st.session_state.pop("_voxcpm_reference_upload_id", None)
                         st.session_state["_voxcpm_reference_uploader_version"] = (
                             uploader_version + 1
@@ -721,7 +716,7 @@ def page_setting():
                         key=f"voxcpm_reference_transcript_{prompt_version}",
                     )
                     if prompt_text != current_prompt_text:
-                        set_key("voxcpm.prompt_text", prompt_text)
+                        save_settings({"voxcpm.prompt_text": prompt_text})
                     if reference_path.exists() and not prompt_text.strip():
                         st.warning(t("VoxCPM Reference Transcript Required"))
 

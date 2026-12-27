@@ -13,6 +13,7 @@ from pydub import AudioSegment
 
 from core.utils.config_utils import load_key_or
 DEFAULT_BASE_URL = "https://api.modelbest.cn/v1"
+DEFAULT_MODEL_ID = "VoxCPM2"
 MAX_REFERENCE_AUDIO_BYTES = 5 * 1024 * 1024
 MAX_REFERENCE_AUDIO_DURATION_MS = 120_000
 MAX_REFERENCE_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -184,7 +185,7 @@ def voxcpm_tts_for_videolingo(text: str, save_as: str, number: int, task_df) -> 
     """Generate a WAV through ModelBest's streaming VoxCPM Audio Speech API."""
     settings = load_key_or("voxcpm", {})
     api_key = str(settings.get("api_key", "") or "").strip()
-    model_id = str(settings.get("model_id", "") or "").strip()
+    model_id = str(settings.get("model_id", DEFAULT_MODEL_ID) or "").strip()
     if not api_key:
         raise VoxCPMFatalError("VoxCPM API key is not configured")
     if not model_id:

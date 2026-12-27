@@ -63,7 +63,8 @@ def test_uploaded_reference_audio_is_normalized_and_saved():
         assert wav.getnframes() > 0
 
 
-def test_voxcpm_assembles_sse_wav_without_reference_audio(tmp_path):
+@pytest.mark.parametrize('legacy', [False, True])
+def test_voxcpm_assembles_sse_wav_without_reference_audio(tmp_path, legacy):
     response = SimpleNamespace(
         status_code=200,
         iter_lines=lambda decode_unicode: _sse_lines(
@@ -79,6 +80,8 @@ def test_voxcpm_assembles_sse_wav_without_reference_audio(tmp_path):
         "base_url": "https://api.modelbest.cn/v1/",
         "mode": "default",
     }
+    if legacy:
+        settings.pop('model_id')
     with patch.object(voxcpm, "load_key_or", return_value=settings), patch.object(
         voxcpm.requests, "post", return_value=response
     ) as post:

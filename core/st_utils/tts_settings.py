@@ -53,7 +53,7 @@ def save_settings(values):
 
     with config_utils.lock:
         with open(config_utils.CONFIG_PATH, encoding="utf-8") as file:
-            data = config_utils.yaml.load(file)
+            data = config_utils.yaml.load(file) or {}
         for path, value in values.items():
             section, key = path.split(".")
             if not isinstance(data.get(section), dict):
