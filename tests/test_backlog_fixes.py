@@ -344,6 +344,7 @@ def _check_api(monkeypatch, tmp_path, outcome, key="sk-test"):
 
     monkeypatch.setattr(module, "load_key", config.get)
     monkeypatch.setattr(module, "OpenAI", fake_openai)
+    module._client.cache_clear()
     monkeypatch.setattr(module, "GPT_LOG_FOLDER", str(tmp_path))
     return sidebar.check_api(), completions, seen
 

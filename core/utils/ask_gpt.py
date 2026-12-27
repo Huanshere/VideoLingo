@@ -2,6 +2,7 @@ import os
 import re
 import json
 import ipaddress
+from functools import lru_cache
 from threading import Lock
 from urllib.parse import urlparse
 import json_repair
@@ -80,6 +81,23 @@ def normalize_base_url(base_url):
     return base_url
 
 # ------------
+# client
+# ------------
+
+@lru_cache(maxsize=4)
+def _client(api_key, base_url):
+    """One client per service: requests share its open connections."""
+    headers = openrouter_headers(base_url)
+    return OpenAI(api_key=api_key, base_url=base_url, **({"default_headers": headers} if headers else {}))
+
+def get_client():
+    return _client(get_api_key(), normalize_base_url(load_key("api.base_url")))
+
+def list_models():
+    """Names of the models that the configured service offers."""
+    return sorted(model.id for model in get_client().with_options(timeout=10, max_retries=0).models.list())
+
+# ------------
 # parse json response
 # ------------
 
@@ -105,7 +123,7 @@ def parse_json_response(resp_content):
 
 @except_handler("GPT request failed", retry=5)
 def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
-    api_key = get_api_key()
+    get_api_key()  # a missing key is reported even when the answer is cached
     # check cache
     cached = _load_cache(prompt, resp_type, log_title)
     if cached:
@@ -113,12 +131,6 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
         return cached
 
     model = load_key("api.model")
-    base_url = normalize_base_url(load_key("api.base_url"))
-    client_kwargs = {"api_key": api_key, "base_url": base_url}
-    extra_headers = openrouter_headers(base_url)
-    if extra_headers:
-        client_kwargs["default_headers"] = extra_headers
-    client = OpenAI(**client_kwargs)
     response_format = {"type": "json_object"} if resp_type == "json" and load_key("api.llm_support_json") else None
 
     messages = [{"role": "user", "content": prompt}]
@@ -130,7 +142,7 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default"):
     )
     if response_format is not None:
         params["response_format"] = response_format
-    resp_raw = client.chat.completions.create(**params)
+    resp_raw = get_client().chat.completions.create(**params)
 
     # process and return full result
     resp_content = resp_raw.choices[0].message.content

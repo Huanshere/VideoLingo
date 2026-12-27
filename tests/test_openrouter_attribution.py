@@ -148,6 +148,7 @@ def test_ask_gpt_adds_openrouter_headers_only_for_openrouter_base_url(monkeypatc
         return SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
 
     monkeypatch.setattr(ask_gpt_module, "OpenAI", fake_openai)
+    ask_gpt_module._client.cache_clear()
     monkeypatch.setattr(ask_gpt_module, "GPT_LOG_FOLDER", str(tmp_path))
 
     for idx, base_url in enumerate(["https://openrouter.ai/api/v1", "https://api.example.com/v1"]):

@@ -1,4 +1,6 @@
 from ruamel.yaml import YAML
+import copy
+import os
 import threading
 import unicodedata
 
@@ -7,6 +9,7 @@ lock = threading.Lock()
 
 yaml = YAML()
 yaml.preserve_quotes = True
+_parsed = (None, None)  # (version of the file, its content)
 
 # -----------------------
 # load & update config
@@ -16,7 +19,18 @@ def _read():
     with open(CONFIG_PATH, 'r', encoding='utf-8') as file:
         return yaml.load(file)
 
+def _read_cached():
+    """The parsed file, parsed again only after it changed. One page load asks for dozens of keys."""
+    global _parsed
+    stat = os.stat(CONFIG_PATH)
+    version = (os.path.abspath(CONFIG_PATH), stat.st_mtime_ns, stat.st_size)
+    if _parsed[0] != version:
+        _parsed = (version, _read())
+    return _parsed[1]
+
 def _write(data):
+    global _parsed
+    _parsed = (None, None)
     with open(CONFIG_PATH, 'w', encoding='utf-8') as file:
         yaml.dump(data, file)
 
@@ -28,16 +42,14 @@ def _set(section, path, value):
 
 def load_key(key):
     with lock:
-        data = _read()
-
-    keys = key.split('.')
-    value = data
-    for k in keys:
-        if isinstance(value, dict) and k in value:
-            value = value[k]
-        else:
-            raise KeyError(f"Key '{k}' not found in configuration")
-    return value
+        value = _read_cached()
+        for k in key.split('.'):
+            if isinstance(value, dict) and k in value:
+                value = value[k]
+            else:
+                raise KeyError(f"Key '{k}' not found in configuration")
+        # Callers may change what they get; the cached file must not follow.
+        return copy.deepcopy(value) if isinstance(value, (dict, list)) else value
 
 def load_key_or(key, default):
     """Read an optional key; config.yaml files written before the key existed keep working."""

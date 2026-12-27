@@ -85,3 +85,65 @@ def test_deleting_the_dubbing_removes_its_results_only(monkeypatch, tmp_path):
     delete_dubbing_files()
     delete_dubbing_files()  # nothing left to delete is not an error
     assert sorted(p for p in Path("output").rglob("*") if p.is_file()) == sorted(kept)
+
+
+def test_config_is_parsed_once_per_version(config, monkeypatch):
+    parses = []
+    load = config_utils.yaml.load
+    monkeypatch.setattr(config_utils.yaml, "load", lambda file: parses.append(1) or load(file))
+    config_utils.save_settings({"list": ["a"]})
+    parses.clear()
+    config_utils.load_key("list").append("b")  # a caller's change stays with the caller
+    assert config_utils.load_key("list") == ["a"]
+    assert len(parses) == 1
+    config.write_text("known: 'edited by hand'\n", encoding="utf-8")
+    assert config_utils.load_key("known") == "edited by hand"
+
+
+class _Service:
+    """Stands in for the OpenAI client."""
+    models_offered = ["model-b", "model-a"]
+
+    def __init__(self, **settings):
+        self.settings = settings
+
+    def with_options(self, **options):
+        return self
+
+    @property
+    def models(self):
+        from types import SimpleNamespace
+        if self.settings["api_key"] == "wrong":
+            raise PermissionError("401 invalid key")
+        return SimpleNamespace(list=lambda: [SimpleNamespace(id=name) for name in self.models_offered])
+
+
+def test_model_box_lists_searches_and_accepts_any_name(monkeypatch, tmp_path):
+    import sys
+    import core.utils  # noqa: F401
+    ask_gpt = sys.modules["core.utils.ask_gpt"]
+    path = tmp_path / "config.yaml"
+    path.write_text("api:\n  key: right\n  base_url: https://api.example.com\n  model: my-own-model\n", encoding="utf-8")
+    monkeypatch.setattr(config_utils, "CONFIG_PATH", str(path))
+    monkeypatch.setattr(ask_gpt, "OpenAI", _Service)
+    ask_gpt._client.cache_clear()
+
+    def page():
+        from core.st_utils.sidebar_setting import model_settings
+        model_settings()
+
+    app = AppTest.from_function(page, default_timeout=30).run()
+    assert not app.exception
+    assert (app.selectbox[0].value, app.selectbox[0].options) == ("my-own-model", ["my-own-model"])
+    app.button[0].click().run()
+    assert app.selectbox[0].options == ["my-own-model", "model-a", "model-b"]
+    app.selectbox[0].select("model-a").run()
+    assert config_utils.load_key("api.model") == "model-a"
+    app.selectbox[0].options.append("typed-by-hand")  # AppTest cannot type a new option itself
+    app.selectbox[0].set_value("typed-by-hand").run()
+    assert not app.exception
+    assert config_utils.load_key("api.model") == "typed-by-hand"
+
+    config_utils.update_key("api.key", "wrong")
+    app.button[0].click().run()
+    assert "401 invalid key" in app.error[0].value

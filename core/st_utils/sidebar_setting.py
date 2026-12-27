@@ -1,13 +1,12 @@
 import importlib.util
 import time
 import streamlit as st
-import requests
 from translations.translations import translate as t
 from core._1_ytdlp import is_audio_only_input
 from core.st_utils.config_widgets import config_input, config_select, config_toggle
 from core.st_utils.tts_settings import is_openrouter_tts, select_tts_method
 from core.utils import *
-from core.utils.ask_gpt import is_local_endpoint, normalize_base_url
+from core.utils.ask_gpt import list_models
 from core.utils.config_utils import save_settings
 
 
@@ -26,7 +25,7 @@ def burned_subtitles_settings():
 def subtitle_style_settings():
     """Font, size and color of the burned-in subtitles; the other values of subtitle.style are edited in config.yaml."""
     from core.utils.subtitle_style import get_subtitle_style, save_subtitle_style, to_ass_color, to_hex_color
-    with st.popover(t("Subtitle Style"), use_container_width=True):
+    with st.popover(t("Subtitle Style"), width="stretch"):
         style = {}
         columns = st.columns(2)
         for column, kind, label in zip(columns, ("source", "translation"), (t("Source subtitles"), t("Translated subtitles"))):
@@ -74,72 +73,32 @@ def recognition_languages(configured=None):
     return langs
 
 
-def _fetch_model_list(base_url, api_key):
-    """Fetch available models from OpenAI-compatible /v1/models endpoint."""
-    if not base_url or (not api_key and not is_local_endpoint(base_url)):
-        return []
-    url = normalize_base_url(base_url) + "/models"
-    try:
-        resp = requests.get(
-            url, headers={"Authorization": f"Bearer {api_key}"} if api_key else {}, timeout=10
-        )
-        resp.raise_for_status()
-        data = resp.json().get("data", [])
-        return sorted([m["id"] for m in data if "id" in m])
-    except Exception:
-        return []
-
-
-def _search_models(search_term, **kwargs):
-    """Search function for st_searchbox — returns models matching the search term."""
-    models = st.session_state.get("_model_list", [])
-    if not search_term:
-        return models
-    term = search_term.lower()
-    matched = [m for m in models if term in m.lower()]
-    # Always include the raw input as an option so users can type custom model names
-    if search_term not in matched:
-        matched.insert(0, search_term)
-    return matched
-
-
 def model_settings():
-    """The model of the LLM, searchable once the list of the provider was fetched."""
-    from streamlit_searchbox import _list_to_options_js, _list_to_options_py, st_searchbox
-
-    if st.button(t("Fetch Model List"), key="fetch_models", use_container_width=True):
-        with st.spinner(t("Fetching models...")):
-            models = _fetch_model_list(load_key("api.base_url"), load_key("api.key"))
-        st.session_state["_model_list"] = models
-        if models:
-            # Update searchbox internal state directly so dropdown shows options
-            if "model_searchbox" in st.session_state:
-                st.session_state["model_searchbox"]["options_js"] = _list_to_options_js(models)
-                st.session_state["model_searchbox"]["options_py"] = _list_to_options_py(models)
-            st.toast(t("Fetched {n} models").replace("{n}", str(len(models))), icon="✅")
-        else:
+    """The model of the LLM: any name can be typed in, and the list of the service can be searched."""
+    if st.button(t("Fetch Model List"), key="fetch_models", width="stretch"):
+        try:
+            with st.spinner(t("Fetching models...")):
+                st.session_state["llm_models"] = list_models()
+            st.toast(t("Fetched {n} models").replace("{n}", str(len(st.session_state["llm_models"]))), icon="✅")
+        except Exception as e:
             st.toast(t("Failed to fetch models, please check API Key and Base URL"), icon="❌")
+            st.error(f"{type(e).__name__}: {str(e)[:300]}")
 
-    current_model = load_key("api.model")
-    selected = st_searchbox(
-        _search_models,
-        placeholder=t("Search or enter model name"),
-        default=current_model or None,
-        default_searchterm=current_model or "",
-        default_use_searchterm=True,
-        default_options=st.session_state.get("_model_list") or None,
-        key="model_searchbox",
-        clear_on_submit=False,
+    current = str(load_key("api.model") or "")
+    models = list(dict.fromkeys(name for name in (current, *st.session_state.get("llm_models", [])) if name))
+    selected = st.selectbox(
+        t("MODEL"), models, index=0 if current else None, accept_new_options=True,
+        placeholder=t("Search or enter model name"), label_visibility="collapsed",
     )
-    if selected and selected != current_model:
-        update_key("api.model", selected)
-
+    if selected and selected.strip() != current:
+        update_key("api.model", selected.strip())
+        st.rerun()
 
 def llm_settings():
     config_input(t("API_KEY"), "api.key", placeholder=t("Enter your API key"))
     config_input(t("BASE_URL"), "api.base_url", help=t("Openai format, will add /v1/chat/completions automatically"))
     model_settings()
-    if st.button("📡 " + t("Check API"), key="api", use_container_width=True):
+    if st.button("📡 " + t("Check API"), key="api", width="stretch"):
         with st.spinner(t("Check API") + "..."):
             is_valid, error = check_api()
         show_api_check(is_valid, error)
@@ -311,7 +270,7 @@ def dubbing_settings():
 
 
 def page_setting():
-    # Widen the sidebar slightly to accommodate the model searchbox
+    # Wide enough for long model names
     st.markdown(
         """<style>[data-testid="stSidebar"] {min-width: 420px; max-width: 420px;}</style>""",
         unsafe_allow_html=True,

@@ -75,7 +75,7 @@ def _task_control_panel(runner_key: str):
             if st.button(
                 f"▶️ {t('Resume')}" if paused else f"⏸️ {t('Pause')}",
                 key=f"{runner_key}_{'resume' if paused else 'pause'}",
-                use_container_width=True,
+                width="stretch",
             ):
                 runner.resume() if paused else runner.pause()
                 st.rerun()
@@ -83,7 +83,7 @@ def _task_control_panel(runner_key: str):
             if st.button(
                 f"⏹️ {t('Stop')}",
                 key=f"{runner_key}_stop",
-                use_container_width=True,
+                width="stretch",
                 type="primary",
             ):
                 runner.stop()
@@ -101,7 +101,7 @@ def _task_control_panel(runner_key: str):
             st.warning(f"⏹️ {t('Task stopped')} {step_text}")
         else:
             st.error(f"❌ {t('Task error')}: {runner.error_msg}")
-        if st.button(t("OK"), key=f"{runner_key}_ack", use_container_width=True):
+        if st.button(t("OK"), key=f"{runner_key}_ack", width="stretch"):
             runner.reset()
             st.rerun(scope="app")
 
