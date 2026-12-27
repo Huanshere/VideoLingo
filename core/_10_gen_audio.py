@@ -1,5 +1,5 @@
 import os
-import json
+from core.utils.dub_schedule import RATE, frames, schedule
 from core.utils.task_literals import parse_task_literal
 import time
 import shutil
@@ -7,7 +7,6 @@ import subprocess
 from typing import Tuple
 
 import pandas as pd
-from pydub import AudioSegment
 from rich.console import Console
 from rich.progress import Progress
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -32,32 +31,17 @@ def parse_df_srt_time(time_str: str) -> float:
 
 def adjust_audio_speed(input_file: str, output_file: str, speed_factor: float) -> None:
     """Adjust audio speed and handle edge cases"""
-    # If the speed factor is close to 1, directly copy the file
-    if abs(speed_factor - 1.0) < 0.001:
+    # If the speed factor is 1, directly copy the file
+    if speed_factor == 1.0:
         shutil.copy2(input_file, output_file)
         return
         
     atempo = speed_factor
-    cmd = ['ffmpeg', '-i', input_file, '-filter:a', f'atempo={atempo}', '-y', output_file]
-    input_duration = get_audio_duration(input_file)
+    cmd = ['ffmpeg', '-nostdin', '-i', input_file, '-filter:a', f'atempo={atempo}', '-y', output_file]
     max_retries = 2
     for attempt in range(max_retries):
         try:
             subprocess.run(cmd, check=True, stderr=subprocess.PIPE)
-            output_duration = get_audio_duration(output_file)
-            expected_duration = input_duration / speed_factor
-            diff = output_duration - expected_duration
-            # If the output duration exceeds the expected duration, but the input audio is less than 3 seconds, and the error is within 0.1 seconds, truncate to the expected length
-            if output_duration >= expected_duration * 1.02 and input_duration < 3 and diff <= 0.1:
-                audio = AudioSegment.from_wav(output_file)
-                trimmed_audio = audio[:(expected_duration * 1000)]  # pydub uses milliseconds
-                trimmed_audio.export(output_file, format="wav")
-                print(f"✂️ Trimmed to expected duration: {expected_duration:.2f} seconds")
-                return
-            elif output_duration >= expected_duration * 1.02:
-                # Keep going with the expected length instead of failing the whole dubbing
-                truncate_audio(output_file, expected_duration)
-                rprint(f"[yellow]⚠️ Audio duration abnormal, trimmed {output_file} from {output_duration:.2f}s to {expected_duration:.2f}s (speed factor={speed_factor})[/yellow]")
             return
         except subprocess.CalledProcessError as e:
             if attempt < max_retries - 1:
@@ -66,16 +50,6 @@ def adjust_audio_speed(input_file: str, output_file: str, speed_factor: float) -
             else:
                 rprint(f"[red]❌ Audio speed adjustment failed, max retries reached ({max_retries})[/red]")
                 raise e
-
-def truncate_audio(audio_file: str, keep_seconds: float) -> None:
-    """Cut a wav file to keep_seconds, with a short fade so the cut does not click"""
-    audio = AudioSegment.from_wav(audio_file)
-    keep_ms = int(max(0, keep_seconds) * 1000)
-    if keep_ms < 10:  # nothing left to hear; an empty file would break the merge step
-        audio = AudioSegment.silent(duration=10, frame_rate=audio.frame_rate)
-    else:
-        audio = audio[:keep_ms].fade_out(min(50, keep_ms))
-    audio.export(audio_file, format="wav")
 
 def process_row(row: pd.Series, tasks_df: pd.DataFrame) -> Tuple[int, float]:
     """Helper function for processing single row data"""
@@ -91,6 +65,12 @@ def process_row(row: pd.Series, tasks_df: pd.DataFrame) -> Tuple[int, float]:
 def generate_tts_audio(tasks_df: pd.DataFrame) -> pd.DataFrame:
     """Generate TTS audio sequentially and calculate actual duration"""
     # pandas 3 rejects fractional durations assigned into an integer column.
+    if tasks_df.empty or tasks_df.number.duplicated().any() or not pd.api.types.is_integer_dtype(tasks_df.number):
+        raise ValueError("Dubbing tasks require unique integer cue numbers")
+    for value in tasks_df.lines:
+        lines = parse_task_literal(value)
+        if not isinstance(lines, list) or not lines or not all(isinstance(line, str) for line in lines):
+            raise ValueError("Missing dubbing lines")
     tasks_df['real_dur'] = 0.0
     rprint("[bold green]🎯 Starting TTS audio generation...[/bold green]")
     
@@ -138,122 +118,66 @@ def generate_tts_audio(tasks_df: pd.DataFrame) -> pd.DataFrame:
     rprint("[bold green]✨ TTS audio generation completed![/bold green]")
     return tasks_df
 
-def process_chunk(chunk_df: pd.DataFrame, accept: float, min_speed: float, max_speed: float = None) -> tuple[float, bool]:
-    """Process audio chunk and calculate speed factor"""
-    chunk_durs = chunk_df['real_dur'].sum()
-    tol_durs = chunk_df['tol_dur'].sum()
-    durations = tol_durs - chunk_df.iloc[-1]['tolerance']
-    all_gaps = chunk_df['gap'].sum() - chunk_df.iloc[-1]['gap']
-    
-    keep_gaps = True
-    speed_var_error = 0.1
-
-    def speed_for(audio_dur, available):
-        # No usable room (a subtitle of a few milliseconds) counts as "as fast as allowed"
-        room = available - speed_var_error
-        return audio_dur / room if room > 0 else float('inf')
-
-    if (chunk_durs + all_gaps) / accept < durations:
-        speed_factor = max(min_speed, speed_for(chunk_durs + all_gaps, durations))
-    elif chunk_durs / accept < durations:
-        speed_factor = max(min_speed, speed_for(chunk_durs, durations))
-        keep_gaps = False
-    elif (chunk_durs + all_gaps) / accept < tol_durs:
-        speed_factor = max(min_speed, speed_for(chunk_durs + all_gaps, tol_durs))
-    else:
-        speed_factor = speed_for(chunk_durs, tol_durs)
-        keep_gaps = False
-
-    # Faster than this is not intelligible; what does not fit is truncated in merge_chunks
-    if max_speed is not None:
-        speed_factor = min(speed_factor, max(max_speed, min_speed))
-        
-    return round(speed_factor, 3), keep_gaps
-
 def merge_chunks(tasks_df: pd.DataFrame) -> pd.DataFrame:
-    """Merge audio chunks and adjust timeline"""
-    rprint("[bold blue]🔄 Starting audio chunks processing...[/bold blue]")
-    accept = load_key("speed_factor.accept")
-    min_speed = load_key("speed_factor.min")
-    max_speed = load_key("speed_factor.max")
-    chunk_start = 0
-    truncated = []
-    
-    tasks_df['new_sub_times'] = None
-    
-    for index, row in tasks_df.iterrows():
-        if row['cut_off'] == 1:
-            check_cancel()
-            chunk_df = tasks_df.iloc[chunk_start:index+1].reset_index(drop=True)
-            speed_factor, keep_gaps = process_chunk(chunk_df, accept, min_speed, max_speed)
-            placed = []  # (main DataFrame index, line index, audio file, text) in timeline order
-            
-            # 🎯 Step1: Start processing new timeline
-            chunk_start_time = parse_df_srt_time(chunk_df.iloc[0]['start_time'])
-            chunk_end_time = parse_df_srt_time(chunk_df.iloc[-1]['end_time']) + chunk_df.iloc[-1]['tolerance'] # 加上tolerance才是这一块的结束
-            cur_time = chunk_start_time
-            for i, row in chunk_df.iterrows():
-                # If i is not 0, which is not the first row of the chunk, cur_time needs to be added with the gap of the previous row, remember to divide by speed_factor
-                if i != 0 and keep_gaps:
-                    cur_time += chunk_df.iloc[i-1]['gap']/speed_factor
-                new_sub_times = []
-                number = row['number']
-                lines = parse_task_literal(row['lines'])
-                for line_index, line in enumerate(lines):
-                    # 🔄 Step2: Start speed change and save as OUTPUT_FILE_TEMPLATE
-                    temp_file = TEMP_FILE_TEMPLATE.format(f"{number}_{line_index}")
-                    output_file = OUTPUT_FILE_TEMPLATE.format(f"{number}_{line_index}")
-                    adjust_audio_speed(temp_file, output_file, speed_factor)
-                    ad_dur = get_audio_duration(output_file)
-                    new_sub_times.append([float(cur_time), float(cur_time+ad_dur)])
-                    cur_time += ad_dur
-                # 🔄 Step3: Find corresponding main DataFrame index and update new_sub_times
-                main_df_idx = tasks_df[tasks_df['number'] == row['number']].index[0]
-                tasks_df.at[main_df_idx, 'new_sub_times'] = new_sub_times
-                placed += [(main_df_idx, line_index, OUTPUT_FILE_TEMPLATE.format(f"{number}_{line_index}"), line)
-                           for line_index, line in enumerate(lines)]
-                # 🎯 Step4: Choose emoji based on speed_factor and accept comparison
-                emoji = "⚡" if speed_factor <= accept else "⚠️"
-                rprint(f"[cyan]{emoji} Processed chunk {chunk_start} to {index} with speed factor {speed_factor}[/cyan]")
-            # 🔄 Step5: What still exceeds the chunk at the highest speed is truncated, from the end
-            if cur_time > chunk_end_time:
-                rprint(f"[yellow]⚠️ Chunk {chunk_start} to {index} exceeds by {cur_time - chunk_end_time:.3f}s at speed factor {speed_factor}, truncating[/yellow]")
-                for main_df_idx, line_index, audio_file, line in reversed(placed):
-                    times = tasks_df.at[main_df_idx, 'new_sub_times']
-                    start, end = times[line_index]
-                    if end <= chunk_end_time:
-                        break
-                    # NumPy 2 scalar repr includes np.float64(...), which is
-                    # not a portable literal when Excel serializes this list.
-                    new_start = float(min(start, chunk_end_time))
-                    truncate_audio(audio_file, chunk_end_time - new_start)
-                    times[line_index] = [new_start, float(chunk_end_time)]
-                    tasks_df.at[main_df_idx, 'new_sub_times'] = times
-                    truncated.append({
-                        "number": int(tasks_df.at[main_df_idx, 'number']), "line": str(line),
-                        "spoken_seconds": round(float(end - start), 3),
-                        "kept_seconds": round(float(chunk_end_time - new_start), 3),
-                        "speed_factor": float(speed_factor),
-                    })
-            chunk_start = index+1
-    
-    save_truncated_log(truncated)
-    rprint("[bold green]✅ Audio chunks processing completed![/bold green]")
-    return tasks_df
+    """Render complete lines, then schedule the measured outputs without cutting them."""
+    if tasks_df.empty or tasks_df.number.duplicated().any():
+        raise ValueError("Empty or duplicate dubbing tasks")
+    rows = list(tasks_df.itertuples())
+    starts = [frames(parse_df_srt_time(r.start_time)) for r in rows]
+    ends = [frames(parse_df_srt_time(r.end_time)) for r in rows]
+    horizon = ends[-1] + frames(rows[-1].gap)
+    deadlines = [end + frames(r.tolerance) for end, r in zip(ends, rows)]
+    limits = [float(load_key("speed_factor." + k)) for k in ("min", "accept", "max")]
+    sizes = [frames(r.real_dur) for r in rows]
+    planned = schedule(starts, deadlines, sizes, horizon, *limits)
 
-def save_truncated_log(truncated: list) -> None:
-    """List the lines whose dubbing was cut so they can be shortened by hand"""
+    def render(row, speed):
+        lengths = []
+        for i, _ in enumerate(parse_task_literal(row.lines)):
+            check_cancel()
+            key = f"{row.number}_{i}"
+            path = OUTPUT_FILE_TEMPLATE.format(key)
+            adjust_audio_speed(TEMP_FILE_TEMPLATE.format(key), path, speed)
+            length = frames(get_audio_duration(path))
+            if length <= 0:
+                raise ValueError(f"Empty rendered audio for cue {key}")
+            lengths.append(length)
+        return lengths
+
+    rendered = [render(row, speed) for row, (_, speed) in zip(rows, planned)]
+
+    # atempo and sample-rate conversion do not always produce the predicted length.
+    actual = [sum(lengths) for lengths in rendered]
+    excess = sum(actual) - horizon
+    if excess > 0:
+        # FFmpeg can overshoot by a few milliseconds. Retry from the originals.
+        for i in sorted(range(len(rows)), key=lambda i: actual[i] - sizes[i] / limits[2], reverse=True):
+            onset, speed = planned[i]
+            if speed >= limits[2]:
+                continue
+            faster = min(limits[2], speed * actual[i] / max(1, actual[i] - excess - frames(.02)))
+            planned[i] = onset, faster
+            rendered[i] = render(rows[i], faster)
+            excess += sum(rendered[i]) - actual[i]
+            actual[i] = sum(rendered[i])
+            if excess <= 0:
+                break
+    if excess > 0:
+        raise ValueError("Rendered speech exceeds the video. Shorten the translation or increase speed_factor.max.")
+    positions = schedule(starts, deadlines, actual, horizon, 1., 1., 1.)
+    times = []
+    for (cursor, _), lengths in zip(positions, rendered):
+        line_times = []
+        for count in lengths:
+            line_times.append([cursor / RATE, (cursor + count) / RATE])
+            cursor += count
+        times.append(line_times)
+    tasks_df["new_sub_times"] = times
+    tasks_df["speed_factor"] = [float(speed) for _, speed in planned]
     if os.path.exists(TRUNCATED_LOG):
         os.remove(TRUNCATED_LOG)
-    if not truncated:
-        return
-    truncated = sorted(reversed(truncated), key=lambda item: item["number"])  # chunks were walked backwards
-    os.makedirs(os.path.dirname(TRUNCATED_LOG), exist_ok=True)
-    with open(TRUNCATED_LOG, 'w', encoding='utf-8') as f:
-        json.dump(truncated, f, ensure_ascii=False, indent=4)
-    rprint(f"[yellow]⚠️ {len(truncated)} dubbed line(s) did not fit their time slot and were truncated, see `{TRUNCATED_LOG}`:[/yellow]")
-    for item in truncated:
-        rprint(f"[yellow]   #{item['number']} kept {item['kept_seconds']}s of {item['spoken_seconds']}s: {item['line']}[/yellow]")
+    return tasks_df
+
 
 def gen_audio() -> None:
     """Main function: Generate audio and process timeline"""
