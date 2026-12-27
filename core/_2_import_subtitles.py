@@ -30,7 +30,7 @@ def read_cues(content: bytes):
         times = CUE_TIMES.match(line)
         if times:
             number, h1, m1, s1, ms1, h2, m2, s2, ms2 = times.groups()
-            if blocks and number is None and lines[i - 1].strip().isdigit():
+            if blocks and number is None and lines[i - 1].strip(" \t\u200e\u200f\ufeff").isdigit():
                 blocks[-1][2].pop()  # the number of this subtitle
             start = int(h1) * 3600 + int(m1) * 60 + float(f"{s1}.{ms1}")
             end = int(h2) * 3600 + int(m2) * 60 + float(f"{s2}.{ms2}")

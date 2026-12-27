@@ -36,6 +36,14 @@ def test_numeric_dialogue_before_a_number_on_the_timing_line():
     assert read_cues(subtitle.encode()) == [(0.0, 1.0, "42"), (2.0, 3.0, "OK")]
 
 
+@pytest.mark.parametrize("mark", ["\u200e", "\u200f", "\ufeff"])
+def test_invisible_mark_before_the_cue_number(mark):
+    subtitle = (f"{mark}1\n{mark}00:00:01,000 --> 00:00:02,000\nHello\n\n"
+                f"{mark}2\n{mark}00:00:03,000 --> 00:00:04,000\nBye\n")
+
+    assert read_cues(subtitle.encode()) == [(1.0, 2.0, "Hello"), (3.0, 4.0, "Bye")]
+
+
 @pytest.mark.parametrize("prefix", ["1 ", "\u200e", "\u200f", "\ufeff"])
 def test_number_or_invisible_mark_before_the_time(prefix):
     subtitle = f"{prefix}00:00:01,000 --> 00:00:02,000\nHello world.\n"
