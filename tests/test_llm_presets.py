@@ -45,6 +45,7 @@ def test_apply_llm_preset_updates_config_keys():
 
     assert apply_llm_preset("OpenDesign Go", fake_update) is True
     assert updated == {
+        "api.key": "",
         "api.base_url": "https://amr-link.open-design.ai/v1",
         "api.model": "deepseek-v4.1-flash",
     }
@@ -52,6 +53,7 @@ def test_apply_llm_preset_updates_config_keys():
     updated.clear()
     assert apply_llm_preset("OpenRouter", fake_update) is True
     assert updated == {
+        "api.key": "",
         "api.base_url": "https://openrouter.ai/api/v1",
         "api.model": "openai/gpt-6-luna",
     }
@@ -87,11 +89,18 @@ def test_preset_does_not_overwrite_a_url_edited_by_hand(monkeypatch):
     assert config == {"api.base_url": "http://localhost:11434/v1", "api.model": "my-model"}
     assert app.selectbox[0].value == CUSTOM_PRESET
 
+    config["api.key"] = "previous"
     app.selectbox[0].select("OpenRouter").run()
-    assert config == {"api.base_url": "https://openrouter.ai/api/v1", "api.model": "openai/gpt-6-luna"}
+    assert config == {"api.key": "", "api.base_url": "https://openrouter.ai/api/v1", "api.model": "openai/gpt-6-luna"}
     assert app.selectbox[0].value == "OpenRouter"
 
     app.selectbox[0].select(CUSTOM_PRESET).run()
     assert config["api.base_url"] == "https://openrouter.ai/api/v1"
     assert app.selectbox[0].value == CUSTOM_PRESET
     assert not app.exception
+
+
+def test_same_service_keeps_its_key():
+    settings = {"api.key": "fixture"}
+    apply_llm_preset("OpenRouter", settings.__setitem__, "https://openrouter.ai/api/v1/")
+    assert settings["api.key"] == "fixture"

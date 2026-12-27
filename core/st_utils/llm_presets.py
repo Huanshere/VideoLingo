@@ -1,8 +1,6 @@
 """Optional LLM provider presets for the Streamlit sidebar.
 
-Presets only prefill ``api.base_url`` (and ``api.model`` when a default model
-is defined) without adding new fields to ``config.yaml`` or changing the
-existing OpenLux default.
+Presets fill the URL and model. A switch to another service clears the old key first.
 """
 
 CUSTOM_PRESET = "Custom"
@@ -47,11 +45,13 @@ def detect_llm_preset(base_url, normalizer=None):
     return CUSTOM_PRESET
 
 
-def apply_llm_preset(name, update_key):
+def apply_llm_preset(name, update_key, previous_url=None):
     """Apply a named LLM preset to config.yaml via ``update_key``."""
     preset = LLM_PRESETS.get(name)
     if not preset:
         return False
+    if detect_llm_preset(previous_url) != name:
+        update_key("api.key", "")
     update_key("api.base_url", preset["base_url"])
     if preset.get("model"):
         update_key("api.model", preset["model"])
@@ -67,8 +67,9 @@ def select_llm_preset():
     widget = "llm_provider_preset"
 
     def apply():
-        if apply_llm_preset(st.session_state[widget], update_key):
+        if apply_llm_preset(st.session_state[widget], update_key, load_key("api.base_url")):
             st.session_state.pop("_model_list", None)
+            st.session_state.pop("model_searchbox", None)
 
     # A preset is applied only when it is picked. If the URL was edited by hand since,
     # the selector follows the URL instead of writing the old preset back.
