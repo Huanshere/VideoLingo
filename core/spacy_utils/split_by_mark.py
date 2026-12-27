@@ -67,14 +67,15 @@ def split_by_mark(nlp):
     if current_sentence:
         sentences_by_mark.append(' '.join(current_sentence))
 
+    lines = []
+    for sentence in sentences_by_mark:
+        if lines and sentence.strip() in [',', '.', '，', '。', '？', '！']:
+            # ! If the current line contains only punctuation, merge it with the previous line, this happens in Chinese, Japanese, etc.
+            lines[-1] += sentence.strip()
+        else:
+            lines.append(sentence)
     with open(SPLIT_BY_MARK_FILE, "w", encoding="utf-8") as output_file:
-        for i, sentence in enumerate(sentences_by_mark):
-            if i > 0 and sentence.strip() in [',', '.', '，', '。', '？', '！']:
-                # ! If the current line contains only punctuation, merge it with the previous line, this happens in Chinese, Japanese, etc.
-                output_file.seek(output_file.tell() - 1, os.SEEK_SET)  # Move to the end of the previous line
-                output_file.write(sentence)  # Add the punctuation
-            else:
-                output_file.write(sentence + "\n")
+        output_file.writelines(line + "\n" for line in lines)
     
     rprint(f"[green]💾 Sentences split by punctuation marks saved to →  `{SPLIT_BY_MARK_FILE}`[/green]")
 

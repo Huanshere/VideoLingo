@@ -74,8 +74,8 @@ REPEAT_MIN_CHARS = 40
 REPEAT_COVERAGE = 0.5
 PROBE_MIN_CHARS = 30
 PROBE_COVERAGE = 0.5
-RETRY_WINDOW_SECONDS = 60
-RETRY_SEARCH_SECONDS = 15
+RETRY_WINDOW_SECONDS = 30
+RETRY_SEARCH_SECONDS = 10
 # Without same-language probes (forced language, or a window voted into another language),
 # a transcript under SPARSE_CHARS_PER_SECOND triggers auto-language probes of the window;
 # it is degenerate if it has under CROSS_LANGUAGE_COVERAGE of what they heard in any
@@ -487,9 +487,22 @@ def transcribe_window(run, raw, a, b, language, probes=None, offset=0.0, forced=
     for sa, sb in parts:
         if sb - sa >= int(MIN_WINDOW_SECONDS * SAMPLE_RATE):
             sub_lang, sub_text = run(raw[a + sa:a + sb], language)
+            reason = degeneration(sub_text)
+            # A good neighbouring piece can hide a lost stretch of speech (#653).
+            # A sparse retry can be genuine silence or a few words. Compare it with
+            # probes of that piece only, using the same threshold as the full window.
+            normalized = _normalized(sub_text)
+            if not reason and (normalized in ("", "none") or
+                               len(normalized) < SPARSE_CHARS_PER_SECOND * (sb - sa) / SAMPLE_RATE):
+                local, _ = probe_window(run, raw, a + sa, a + sb, REPROBE_SECONDS)
+                same_language = [text for name, text in local if name == language]
+                reason = (degeneration(sub_text, same_language)
+                          or missed_speech(sub_text, [text for _, text in local]))
+            if reason:
+                break
             pieces.append((a + sa, a + sb, sub_lang, sub_text))
-    reason = next((degeneration(t) for *_, t in pieces if degeneration(t)), None) \
-        or check(" ".join(t for *_, t in pieces))
+    else:
+        reason = check(" ".join(t for *_, t in pieces))
     if reason:
         if forced:
             advice = (f"The selected recognition language ({language}) may not match the audio: "
