@@ -8,6 +8,8 @@ import os
 
 import requests
 
+from core.utils.hf_models import MIRROR, OFFICIAL
+
 SYSTRAN = "Systran/faster-whisper-"
 # Names that faster-whisper resolves itself, best first.
 BUILT_IN_MODELS = ("large-v3", "large-v2", "medium", "small", "base", "tiny")
@@ -33,7 +35,16 @@ def usable(name, language):
 
 def fetch_models(timeout=15):
     """Model names on the Hub, most downloaded first. Raises requests.RequestException."""
-    endpoint = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
+    configured = os.environ.get("HF_ENDPOINT")
+    if configured:
+        return _search(configured.rstrip("/"), timeout)
+    try:
+        return _search(OFFICIAL, timeout)
+    except requests.RequestException:  # blocked in mainland China
+        return _search(MIRROR, timeout)
+
+
+def _search(endpoint, timeout):
     downloads = {}
     for search in SEARCHES:
         response = requests.get(f"{endpoint}/api/models", timeout=timeout,

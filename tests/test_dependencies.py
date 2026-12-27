@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+from types import SimpleNamespace
 import wave
 
 import pytest
@@ -468,6 +469,23 @@ def test_whisperx_model_list(monkeypatch):
     assert models.effective_model('Systran/faster-distil-whisper-large-v3', 'fr') == 'large-v3'
     assert models.effective_model('someone/whisper-large-v3-french-distil', 'fr') == 'someone/whisper-large-v3-french-distil'
     assert models.effective_model('small.en', 'en') == 'small.en'
+
+
+def test_whisperx_model_list_falls_back_to_the_mirror(monkeypatch):
+    from core.asr_backend import whisper_models as models
+
+    asked = []
+
+    def get(url, **kwargs):
+        asked.append(url)
+        if url.startswith(models.OFFICIAL):
+            raise models.requests.ConnectionError('blocked')
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: [])
+
+    monkeypatch.delenv('HF_ENDPOINT', raising=False)
+    monkeypatch.setattr(models.requests, 'get', get)
+    assert models.fetch_models() == []
+    assert asked == [f'{models.OFFICIAL}/api/models'] + [f'{models.MIRROR}/api/models'] * 2
 
 
 def test_whisperx_sidebar_checks_and_saves_the_model(monkeypatch, tmp_path):
