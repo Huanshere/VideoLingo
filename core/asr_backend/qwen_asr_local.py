@@ -226,7 +226,8 @@ def _model_source(repo_id):
     if (local / "config.json").is_file():
         rprint(f"[green]Using local Qwen model: {local.resolve()}[/green]")
         return str(local.resolve())
-    return fetch_model(repo_id)
+    fourier = repo_id == MODELS["transformers"][FOURIER_MODEL]
+    return fetch_model(repo_id, revision=FOURIER_HF_REVISION if fourier else None)
 
 
 def qwen_language(language, model=None):
@@ -731,9 +732,8 @@ def asr_session(engine, repo_id):
             from transformers import AutoModelForMultimodalLM, AutoProcessor
             device, dtype = _torch_device()
             rprint(f"[cyan]🎮 Oruk Fourier 2B device:[/cyan] {device}, [cyan]dtype:[/cyan] {dtype}")
-            load_kwargs = {"revision": FOURIER_HF_REVISION} if source == repo_id else {}
-            processor = AutoProcessor.from_pretrained(source, **load_kwargs)
-            model = AutoModelForMultimodalLM.from_pretrained(source, dtype=dtype, **load_kwargs)
+            processor = AutoProcessor.from_pretrained(source)
+            model = AutoModelForMultimodalLM.from_pretrained(source, dtype=dtype)
             model.to(device).eval()
 
             def run(clip, language, max_tokens=None):

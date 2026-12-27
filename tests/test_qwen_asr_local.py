@@ -176,7 +176,7 @@ def test_configured_defaults_are_used(monkeypatch, platform_env):
 
 def test_model_source_prefers_complete_local_copy(monkeypatch, tmp_path):
     monkeypatch.setattr(qwen, "load_key", lambda key: str(tmp_path))
-    monkeypatch.setattr(qwen, "fetch_model", lambda repo_id: "cache:" + repo_id)
+    monkeypatch.setattr(qwen, "fetch_model", lambda repo_id, revision: "cache:" + repo_id)
     assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == "cache:Qwen/Qwen3-ASR-1.7B"
     (tmp_path / "Qwen3-ASR-1.7B").mkdir()
     assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == "cache:Qwen/Qwen3-ASR-1.7B"
@@ -1256,13 +1256,15 @@ def test_fourier_native_transformers_session_pins_revision_on_hub_and_skips_loca
     events = _install_fake_native_transformers(monkeypatch)
     freed = []
     monkeypatch.setattr(qwen, "_free", freed.append)
+    monkeypatch.setattr(qwen, "fetch_model", lambda repo_id, revision: f"{repo_id}@{revision}")
 
     with qwen.asr_session("transformers", "oruk/oruk-fourier-2b") as run:
         assert run(CLIPS[0], "English", 64) == ("English", "Hello, Fourier.")
         assert run(CLIPS[0], None) == ("English", "Hello, Fourier.")
 
-    assert events["processor_loads"] == [("oruk/oruk-fourier-2b", {"revision": qwen.FOURIER_HF_REVISION})]
-    assert events["asr_loads"] == [("oruk/oruk-fourier-2b", {"dtype": "float32", "revision": qwen.FOURIER_HF_REVISION})]
+    pinned = "oruk/oruk-fourier-2b@" + qwen.FOURIER_HF_REVISION
+    assert events["processor_loads"] == [(pinned, {})]
+    assert events["asr_loads"] == [(pinned, {"dtype": "float32"})]
     assert events["asr_device"] == "cpu" and events["asr_eval"] is True
     assert events["generate"] == [64, qwen.token_budget(1)]
     assert events["last_decode"] == {"shape": (1, 8), "return_format": "parsed"}
@@ -1290,6 +1292,7 @@ def test_fourier_native_transformers_align_and_transcribe_end_to_end(monkeypatch
     events = _install_fake_native_transformers(monkeypatch)
     freed = []
     monkeypatch.setattr(qwen, "_free", freed.append)
+    monkeypatch.setattr(qwen, "fetch_model", lambda repo_id, revision: repo_id)
 
     result = qwen.transcribe_audio("raw.wav", "vocal.mp3", 5, 6)
 

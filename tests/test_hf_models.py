@@ -55,7 +55,7 @@ def test_a_configured_endpoint_is_the_only_one(monkeypatch):
 
 
 def test_a_cached_model_needs_no_network(monkeypatch):
-    monkeypatch.setattr(models, "cached_model", lambda repo, required=(): "cached")
+    monkeypatch.setattr(models, "cached_model", lambda repo, required, revision: "cached")
     monkeypatch.setattr(models, "endpoints", lambda repo: pytest.fail("must not use the network"))
     assert models.fetch_model("Qwen/demo") == "cached"
 
@@ -64,8 +64,8 @@ def test_a_cached_model_needs_no_network(monkeypatch):
 def test_the_next_source_is_tried_after_a_failure(monkeypatch, working, tried):
     used = []
     monkeypatch.setattr(models, "endpoints", lambda repo: ["a", "b"])
-    monkeypatch.setattr(models, "_download", lambda repo, endpoint: used.append(endpoint) or endpoint == working)
-    monkeypatch.setattr(models, "cached_model", lambda repo, required=(): "folder" if working in used else None)
+    monkeypatch.setattr(models, "_download", lambda repo, endpoint, revision: used.append(endpoint) or endpoint == working)
+    monkeypatch.setattr(models, "cached_model", lambda repo, required, revision: "folder" if working in used else None)
     if working:
         assert models.fetch_model("Qwen/demo") == "folder"
     else:
@@ -92,6 +92,17 @@ def test_stopping_the_task_ends_the_download(monkeypatch):
         models._download("Qwen/demo", models.MIRROR)
     assert process.code == -9
     assert (seen["HF_ENDPOINT"], seen["HF_HUB_DISABLE_XET"], seen["HF_HUB_ENABLE_HF_TRANSFER"]) == (models.MIRROR, "1", "0")
+
+
+def test_a_pinned_commit_is_looked_up_and_downloaded(monkeypatch):
+    commit, seen = "b" * 40, []
+    monkeypatch.setattr(models, "endpoints", lambda repo: [models.OFFICIAL])
+    monkeypatch.setattr(models, "cached_model", lambda repo, required, revision: seen.append(revision) or (
+        "folder" if len(seen) > 1 else None))
+    process = type("Process", (), {"poll": lambda self: 0, "returncode": 0})()
+    monkeypatch.setattr(models.subprocess, "Popen", lambda command, env: seen.append(command[-1]) or process)
+    assert models.fetch_model("owner/demo", revision=commit) == "folder"
+    assert seen == [commit] * 3
 
 
 @pytest.mark.parametrize("source", ["environment", "saved_login"])
