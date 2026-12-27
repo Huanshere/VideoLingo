@@ -1,4 +1,5 @@
 import io
+import logging
 import re
 import struct
 from pathlib import Path
@@ -12,6 +13,7 @@ from pydub import AudioSegment
 from core.utils import *
 from core.utils.models import _AUDIO_REFERS_DIR
 
+logger = logging.getLogger(__name__)
 API_URL = "https://api.fish.audio/v1/tts"
 DEFAULT_MODEL = "s2.1-pro"
 MODES = ("clone", "preset")
@@ -28,7 +30,7 @@ def _wav_bytes(audio):
 
 
 class ReferenceError(FileNotFoundError):
-    """A provider retry cannot repair an invalid local reference."""
+    """No reliable local clone reference for this cue."""
 
 
 def stable_reference(task_df, number=None):
@@ -38,11 +40,16 @@ def stable_reference(task_df, number=None):
     if column and (task_df[column].notna().any() or "reference_clean" in task_df):
         target = task_df.loc[task_df.number == number, column]
         if len(target) != 1 or pd.isna(target.iloc[0]):
-            raise ReferenceError(f"Ambiguous speaker in cue {number}. Split or label it before cloning.")
+            raise ReferenceError(f"Uncertain speaker for cue {number}.")
         candidates = task_df[task_df[column] == target.iloc[0]]
+        if "speaker_method" in task_df:
+            method = task_df.loc[target.index[0], "speaker_method"]
+            if method in ("neighbors", "dominant"):
+                logger.warning("Cue %s: estimated speaker via %s", number, method)
 
     if "reference_clean" in candidates:
         candidates = candidates[candidates.reference_clean.eq(True)]
+    short = None
     audio, texts = AudioSegment.empty(), []
     for row in candidates.itertuples():
         path = Path(_AUDIO_REFERS_DIR) / f"{row.number}.wav"
@@ -52,12 +59,20 @@ def stable_reference(task_df, number=None):
             clip = AudioSegment.from_file(str(path)).set_channels(1)
         except (OSError, CouldntDecodeError, EOFError):
             continue
-        if len(clip) < 500 or clip.dBFS < -50 or len(audio) + len(clip) > MAX_REFERENCE_SECONDS * 1000:
+        if len(clip) < 250 or clip.dBFS < -50 or len(audio) + len(clip) > MAX_REFERENCE_SECONDS * 1000:
             continue
-        audio += clip.apply_gain(min(-20 - clip.dBFS, -1 - clip.max_dBFS))
+        clip = clip.apply_gain(min(-20 - clip.dBFS, -1 - clip.max_dBFS))
+        if len(clip) < 500:
+            if column and (short is None or len(clip) > len(short[0])):
+                short = (clip, str(row.origin).strip())
+            continue
+        audio += clip
         texts.append(str(row.origin).strip())
         if len(audio) >= MIN_REFERENCE_SECONDS * 1000:
             break
+    if not texts and short:
+        logger.warning("Cue %s: using a short same-speaker reference", number)
+        return _wav_bytes(short[0]), short[1]
     if not texts:
         raise ReferenceError(f"No usable reference audio for cue {number} in {_AUDIO_REFERS_DIR}")
     return _wav_bytes(audio), " ".join(texts)
@@ -93,8 +108,17 @@ def fish_audio_tts(text, save_as, number=None, task_df=None):
         if not payload["reference_id"]:
             raise ValueError("Fish Audio: the mode `preset` needs a voice id (fish_audio.voice_id)")
     else:
-        audio, reference_text = stable_reference(task_df, number)
-        payload["references"] = [{"audio": audio, "text": reference_text}]
+        try:
+            audio, reference_text = stable_reference(task_df, number)
+        except ReferenceError as error:
+            # Keep this cue independent of every other speaker's voice.
+            preset = voice_id_of(settings.get("voice_id"))
+            if VOICE_ID.fullmatch(preset):
+                payload["reference_id"] = preset
+            logger.warning("Cue %s: using %s voice. %s", number,
+                           "preset" if "reference_id" in payload else "default", error)
+        else:
+            payload["references"] = [{"audio": audio, "text": reference_text}]
 
     headers = {
         "Authorization": f"Bearer {api_key}",

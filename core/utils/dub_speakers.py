@@ -27,6 +27,25 @@ def _identify(active, origin):
     return None, False
 
 
+def _estimate(words, active, start, end):
+    """A guessed target may consume clean references but never supply one."""
+    if not active.empty:
+        durations = (active.end.clip(upper=end) - active.start.clip(lower=start)).clip(lower=0)
+        totals = durations.groupby(active.speaker_id).sum()
+        if not totals.empty and totals.max() > 0 and totals.max() >= .75 * durations.sum():
+            return str(totals.idxmax()), "dominant"
+        return None, "unknown"
+
+    before = words.loc[(words.end <= start) & (words.end >= start - 1.5)]
+    after = words.loc[(words.start >= end) & (words.start <= end + 1.5)]
+    if not before.empty and not after.empty:
+        left = before.loc[before.end.idxmax(), "speaker_id"]
+        right = after.iloc[0].speaker_id
+        if pd.notna(left) and pd.notna(right) and left == right:
+            return str(left), "neighbors"
+    return None, "unknown"
+
+
 def label_cues(df):
     if not Path(_2_CLEANED_CHUNKS).is_file():
         return
@@ -34,13 +53,19 @@ def label_cues(df):
     if "speaker_id" not in words or not words.speaker_id.notna().any():
         return
     words = words.sort_values("start")
-    labels, usable = [], []
+    labels, usable, methods = [], [], []
     for row in df.itertuples():
         start = pd.to_timedelta(str(row.start_time)).total_seconds()
         end = pd.to_timedelta(str(row.end_time)).total_seconds()
         active = words.loc[(words.start < end) & (words.end > start)]
         label, clean = _identify(active, row.origin)
+        if label is None:
+            label, method = _estimate(words, active, start, end)
+        else:
+            method = "single" if clean else "transcript"
+        methods.append(method)
         labels.append(label)
         usable.append(clean)
     df["speaker_id"] = labels
     df["reference_clean"] = usable
+    df["speaker_method"] = methods
