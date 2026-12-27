@@ -11,17 +11,76 @@ from threading import Lock
 from urllib.parse import urlparse
 import json_repair
 from openai import OpenAI
-from core.utils.config_utils import load_key
+from core.utils.config_utils import load_key, load_key_or
 from core.utils.openrouter import openrouter_headers
 from rich import print as rprint
-from core.utils.decorator import except_handler
+from core.utils.decorator import NonRetryableError, except_handler
 
 # ------------
 # cache gpt response
 # ------------
 
 LOCK = Lock()
+USAGE_LOCK = Lock()
 GPT_LOG_FOLDER = 'output/gpt_log'
+USAGE_FILE = os.path.join(GPT_LOG_FOLDER, 'usage.json')
+
+
+def _load_usage():
+    if not os.path.exists(USAGE_FILE):
+        return {'requests': 0, 'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0}
+    with open(USAGE_FILE, 'r', encoding='utf-8-sig') as f:  # Notepad adds a BOM
+        return json.load(f)
+
+
+def _check_usage_limit():
+    max_tokens = int(load_key_or('api.max_total_tokens', 0) or 0)
+    if max_tokens <= 0:
+        return
+    try:
+        with USAGE_LOCK:
+            total_tokens = int(_load_usage().get('total_tokens', 0))
+    except (OSError, ValueError) as e:
+        raise NonRetryableError(f"The LLM usage in {USAGE_FILE} could not be read: {e}. "
+                                "Delete the file to count from zero.") from e
+    if total_tokens >= max_tokens:
+        raise NonRetryableError(
+            f"LLM token limit reached: {total_tokens} >= {max_tokens}. "
+            "Increase api.max_total_tokens or set it to 0 to continue."
+        )
+
+
+def _record_usage(usage, log_title):
+    if usage is None:
+        return None
+    with USAGE_LOCK:
+        totals = _load_usage()
+        prompt_tokens = int(getattr(usage, 'prompt_tokens', 0) or 0)
+        completion_tokens = int(getattr(usage, 'completion_tokens', 0) or 0)
+        total_tokens = int(getattr(usage, 'total_tokens', 0) or prompt_tokens + completion_tokens)
+        totals['requests'] = int(totals.get('requests', 0)) + 1
+        totals['prompt_tokens'] = int(totals.get('prompt_tokens', 0)) + prompt_tokens
+        totals['completion_tokens'] = int(totals.get('completion_tokens', 0)) + completion_tokens
+        totals['total_tokens'] = int(totals.get('total_tokens', 0)) + total_tokens
+        stages = totals.setdefault('stages', {})
+        stage = stages.setdefault(log_title, {'requests': 0, 'total_tokens': 0})
+        stage['requests'] += 1
+        stage['total_tokens'] += total_tokens
+        os.makedirs(os.path.dirname(USAGE_FILE), exist_ok=True)
+        # Replace the file in one step: a half-written one would break every later request.
+        with open(USAGE_FILE + '.tmp', 'w', encoding='utf-8') as f:
+            json.dump(totals, f, ensure_ascii=False, indent=2)
+        os.replace(USAGE_FILE + '.tmp', USAGE_FILE)
+        return totals
+
+
+def _deepseek_extra_body(base_url):
+    if urlparse(base_url).hostname != 'api.deepseek.com':
+        return None
+    thinking = load_key_or('api.thinking', 'disabled')
+    if isinstance(thinking, bool):  # true, false, on and off without quotes in config.yaml
+        thinking = 'enabled' if thinking else 'disabled'
+    return {'thinking': {'type': thinking}}
 
 MAX_LOGS = 16
 MAX_ANSWERS = 4096
@@ -229,6 +288,9 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default", *, use_
         rprint("use cache response")
         return cached
 
+    if use_cache:  # the connection check belongs to no video: it is neither limited nor counted
+        _check_usage_limit()
+
     model = load_key("api.model")
     response_format = {"type": "json_object"} if resp_type == "json" and load_key("api.llm_support_json") else None
 
@@ -241,7 +303,20 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default", *, use_
     )
     if response_format is not None:
         params["response_format"] = response_format
+    extra_body = _deepseek_extra_body(normalize_base_url(load_key("api.base_url")))
+    if extra_body:
+        params['extra_body'] = extra_body
     resp_raw = get_client().chat.completions.create(**params)
+    try:
+        usage = _record_usage(getattr(resp_raw, 'usage', None), log_title) if use_cache else None
+    except (OSError, ValueError) as e:
+        # The reply is paid for: a retry would only pay again.
+        raise NonRetryableError(f"The LLM usage could not be saved to {USAGE_FILE}: {e}") from e
+    if usage:
+        rprint(
+            f"[cyan]LLM usage: {usage['requests']} requests, "
+            f"{usage['total_tokens']} total tokens[/cyan]"
+        )
 
     # process and return full result
     resp_content = resp_raw.choices[0].message.content
