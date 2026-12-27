@@ -127,10 +127,30 @@ class TransportTests(unittest.TestCase):
                                                     "message": "You can make 10 requests per minute."}})
         session = Session(*[limited() for _ in range(fonada_asr.ATTEMPTS + 1)], response(200, {"text": "ok"}))
         self.assertEqual(send_fixture("k", "en", b"RIFF", "", session), "ok")
-        self.assertEqual([c.args[0] for c in self.sleep.call_args_list], [60.0] * (fonada_asr.ATTEMPTS + 1))
+        self.assertEqual(sum(c.args[0] for c in self.sleep.call_args_list), 60.0 * (fonada_asr.ATTEMPTS + 1))
         session = Session(*[limited() for _ in range(fonada_asr.RATE_LIMIT_WAITS + 1)])
         with self.assertRaisesRegex(fonada_asr.FonadaError, "fonada_requests_per_minute"):
             send_fixture("k", "en", b"RIFF", "", session)
+
+    def test_stop_during_a_wait_sends_nothing(self):
+        stopped = []
+
+        def check_cancel():
+            if stopped:
+                raise KeyboardInterrupt
+
+        self.sleep.side_effect = stopped.append
+        limited = Session(response(429, {"detail": {"error": "rate_limit_exceeded"}}))
+        with patch.object(fonada_asr, "check_cancel", check_cancel), self.assertRaises(KeyboardInterrupt):
+            send_fixture("k", "en", b"RIFF", "", limited)
+        self.assertEqual((len(limited.calls), len(stopped)), (1, 1))
+
+        self.limiter.__class__.wait = lambda limiter: stopped.append(5)
+        stopped.clear()
+        unused = Session()
+        with patch.object(fonada_asr, "check_cancel", check_cancel), self.assertRaises(KeyboardInterrupt):
+            send_fixture("k", "en", b"RIFF", "", unused)
+        self.assertEqual(unused.calls, [])
 
     def test_limiter_allows_n_starts_per_minute(self):
         now = [0.0]
@@ -207,6 +227,8 @@ class BatchTests(unittest.TestCase):
             {"idx": 0, "text": "a", "start_s": 0.0, "end_s": 24.0}]}
         self.assertEqual(fonada_asr.slot_texts(body, 2), ["a", "b"])
         self.assertEqual(fonada_asr.slot_texts(None, 2), ["", ""])
+        body["transcript_chunks"][0] = {"transcript": "b", "start_s": 24.0}
+        self.assertEqual(fonada_asr.slot_texts(body, 2), ["a", "b"])
         with self.assertRaisesRegex(fonada_asr.FonadaError, "into 1 chunks"):
             fonada_asr.slot_texts({"transcript_chunks": [{"text": "a b", "start_s": 0}]}, 2)
         shifted = {"transcript_chunks": [{"text": "a", "start_s": 0.0}, {"text": "b", "start_s": 20.5}]}

@@ -260,8 +260,8 @@ def post_audio(api_key, language, file, label="", session=requests, limiter=None
     limiter = limiter or rate_limiter()
     attempt, waits = 1, 0
     while True:
-        check_cancel()
         limiter.wait()
+        check_cancel()
         try:
             response = session.post(
                 API_URL, headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
@@ -297,7 +297,10 @@ def post_audio(api_key, language, file, label="", session=requests, limiter=None
                 wait = 60.0
             limiter.penalize()
             rprint(f"[yellow]FonadaLabs {label}: rate limited ({message or code}); waiting {wait:.0f}s[/yellow]")
-            time.sleep(wait)
+            while wait > 0:  # in short steps, so that Stop works during the wait
+                check_cancel()
+                time.sleep(min(wait, 5))
+                wait -= 5
             continue
         if status < 500 or attempt == ATTEMPTS:
             reason = MESSAGES.get(status) or f"FonadaLabs HTTP {status} {code}".strip()
@@ -347,7 +350,7 @@ def slot_texts(body, count):
         if abs(start - k * SLOT_SECONDS) > SLOT_TOLERANCE_SECONDS:
             raise FonadaError(f"FonadaLabs chunk {k} starts at {start:.2f}s instead of "
                               f"{k * SLOT_SECONDS:.2f}s; phrase texts cannot be assigned safely")
-        texts.append(str(chunk.get("text") or "").strip())
+        texts.append(response_text(chunk))
     return texts
 
 
