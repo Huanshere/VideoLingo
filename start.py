@@ -38,14 +38,14 @@ def is_healthy(python: Path) -> bool:
     ).returncode == 0
 
 
-def install(environment: Path, python: Path) -> int:
+def install(environment: Path, python: Path, *options: str) -> int:
     print(t("Installing or repairing VideoLingo. This needs an internet connection..."), flush=True)
     if environment in (SHARED_VENV, LOCAL_VENV):
         command = [sys.executable, "setup_env.py"] + (["--shared"] if environment == SHARED_VENV else [])
     else:
         command = [str(python), "installer.py"]
     env = None if environment in (SHARED_VENV, LOCAL_VENV) else runtime_env(python)  # setup_env.py sets its own
-    return subprocess.run([*command, "--yes", "--network", "ask"], cwd=ROOT, env=env).returncode
+    return subprocess.run([*command, "--yes", "--network", "ask", *options], cwd=ROOT, env=env).returncode
 
 
 def launch(command: list[str], log_file: str | None) -> int:
@@ -70,7 +70,11 @@ def main() -> int:
     mode.add_argument("--check", action="store_true", help="check the environment without installing or launching")
     parser.add_argument("--shared", action="store_true", help=f"use {SHARED_VENV} instead of the .venv of this folder")
     parser.add_argument("--log-file", help="also write the output of the app to this file")
+    parser.add_argument("--whisperx", action="store_true",
+                        help="install or update the optional WhisperX backend, then start")
     args = parser.parse_args()
+    if args.check and args.whisperx:
+        parser.error("argument --whisperx: not allowed with argument --check")
 
     found = find_environment(args.shared)
     if args.check:
@@ -84,8 +88,10 @@ def main() -> int:
     if found is None and environment == LOCAL_VENV and SHARED_VENV.is_dir():
         print(t("VideoLingo now uses its own environment in this folder. {path} is no longer used; delete it if nothing else needs it.")
               .format(path=SHARED_VENV))
-    if found is None or not is_healthy(python):
-        status = install(environment, python)
+    if args.whisperx or found is None or not is_healthy(python):
+        # Only a first installation asks; setup_env.py knows how.
+        options = ["--whisperx"] if args.whisperx else ["--ask-whisperx"] if found is None else []
+        status = install(environment, python, *options)
         if status:
             print(t("Installation failed. Check the messages above, then start VideoLingo again to retry."))
             return status

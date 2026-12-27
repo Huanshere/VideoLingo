@@ -46,11 +46,11 @@ def cache_key(media_file, whisper, demucs):
     # Deliberately exclude credentials, filenames and translation/TTS settings.
     # turbo loops under WhisperX, so that path shares the large-v3 cache entry.
     # Qwen ignores whisper.model and must not collapse on the same string.
-    model = whisper["model"]
+    model = whisper.get("model", "large-v3")
     backend = whisper.get("backend")
-    if (whisper["runtime"] == "local" and str(backend).lower() == "whisperx"
-            and "turbo" in str(model).lower()):
-        model = "large-v3"
+    if whisper["runtime"] == "local" and str(backend).lower() == "whisperx":
+        from core.asr_backend.whisper_models import effective_model
+        model = effective_model(model, whisper['language'])
     identity = {
         "schema": SCHEMA, "media_md5": digest.hexdigest(), "packages": packages,
         "runtime": whisper["runtime"], "model": model,

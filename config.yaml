@@ -36,8 +36,7 @@ whisper:
   # Recognition runtime: "local" (default), "elevenlabs" or "mai" (MAI-Transcribe-2).
   runtime: 'local'
   # Local ASR backend: "qwen" (default: Qwen3-ASR + Qwen3-ForcedAligner-0.6B) or "whisperx".
-  # whisperx is not installed by the installer. Install its packages yourself from
-  # docs/pages/docs/whisperx-manual.en-US.md, then set backend to whisperx.
+  # whisperx is optional: add it with `uv run start.py --whisperx`, then set backend to whisperx.
   backend: 'qwen'
   # *Qwen3-ASR size: "1.7b" (more accurate) or "0.6b" (faster, less memory)
   qwen_model: '1.7b'
@@ -46,8 +45,9 @@ whisper:
   qwen_engine: 'auto'
   # *audio.cpp server address, used only when qwen_engine is "audiocpp"
   audiocpp_url: 'http://127.0.0.1:8080'
-  # *WhisperX only: large-v3. A name containing "turbo" (including large-v3-turbo) is
-  # rewritten to large-v3 before loading. For zh, WhisperX forces Belle/large-v3 and ignores this.
+  # WhisperX only: a faster-whisper name such as large-v3 or medium, or a CTranslate2 repo id on
+  # Hugging Face. A name containing "turbo" is rewritten to large-v3 before loading.
+  # For zh, WhisperX forces Belle/large-v3 and ignores this.
   model: 'large-v3'
   # *Stop before the LLM steps when a word or phrase repeats this many times in a row (0 = off).
   # Laughter or chants can also repeat, so try 12 or more.
