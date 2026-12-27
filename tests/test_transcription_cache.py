@@ -67,6 +67,11 @@ class TranscriptionCacheTests(unittest.TestCase):
         self.assertNotEqual(key, cache.cache_key(self.media, dict(mai, runtime="local"), False))
         self.assertNotEqual(key, cache.cache_key(self.media, dict(mai, language="ja"), False))
 
+    def test_chinese_whisperx_uses_one_belle_cache_key(self):
+        options = dict(runtime='local', backend='whisperx', language='zh')
+        self.assertEqual(cache.cache_key(self.media, options, False),
+                         cache.cache_key(self.media, dict(options, model='small'), False))
+
     def test_whisperx_turbo_shares_large_v3_key_but_qwen_does_not(self):
         whisperx = dict(self.whisper, runtime="local", backend="whisperx", model="large-v3")
         turbo = dict(whisperx, model="large-v3-turbo")

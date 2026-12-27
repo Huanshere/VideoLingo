@@ -67,7 +67,7 @@ def test_sovits_network_failure_is_not_ready(monkeypatch):
     assert ready() is False
 
 
-@pytest.mark.parametrize('mode', ['global', 'project', 'missing', 'partial', 'direct'])
+@pytest.mark.parametrize('mode', ['global', 'project', 'repo_leaf', 'missing', 'partial', 'direct'])
 def test_cache_resolution_offline_first(tmp_path, monkeypatch, mode):
     namespace = functions('core/asr_backend/whisperX_local.py',
                           ['_complete_model_directory', 'resolve_whisper_model'],
@@ -75,6 +75,11 @@ def test_cache_resolution_offline_first(tmp_path, monkeypatch, mode):
     fetched = []
     namespace['fetch_model'] = lambda repo, required=(): fetched.append((repo, tuple(required))) or str(complete)
     complete = tmp_path / ('project/large-v3' if mode == 'direct' else 'snapshot')
+    if mode == 'repo_leaf':
+        unrelated = tmp_path / 'project/whisper-new'
+        unrelated.mkdir(parents=True)
+        for name in ('model.bin', 'config.json', 'tokenizer.json'):
+            (unrelated / name).write_bytes(b'other owner')
     complete.mkdir(parents=True)
     for name in ('model.bin', 'config.json', 'tokenizer.json'):
         (complete / name).write_bytes(b'fixture')
@@ -93,7 +98,8 @@ def test_cache_resolution_offline_first(tmp_path, monkeypatch, mode):
     module.download_model = download
     module._MODELS = {'large-v3': 'Systran/faster-whisper-large-v3'}
     monkeypatch.setitem(sys.modules, 'faster_whisper.utils', module)
-    result = namespace['resolve_whisper_model']('large-v3', tmp_path / 'project')
+    requested = 'someone/whisper-new' if mode == 'repo_leaf' else 'large-v3'
+    result = namespace['resolve_whisper_model'](requested, tmp_path / 'project')
     assert Path(result) == complete
     assert all(call['local_files_only'] for call in calls)
     assert fetched == ([('Systran/faster-whisper-large-v3', ('config.json', 'model.bin', 'tokenizer.json'))] if mode == 'missing' else [])

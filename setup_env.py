@@ -130,12 +130,28 @@ def run_installer(python_exe: Path, args: argparse.Namespace) -> None:
         env=runtime_env(python_exe))
 
 
+def ask_whisperx(args: argparse.Namespace) -> None:
+    """Offer the optional WhisperX backend, but only to a person at a terminal; the default is no."""
+    if args.whisperx or (args.yes and not args.ask_whisperx):
+        return
+    if platform.system() == "Darwin" or not sys.stdin or not sys.stdin.isatty():
+        return
+    print("\n  " + t("Speech recognition uses Qwen3-ASR by default. WhisperX is an optional second local backend."))
+    print("  " + t("It adds a few hundred MB of packages, and its model (about 3 GB) downloads on first use."))
+    print("  " + t("You can add it later with: {command}").format(command="uv run start.py --whisperx"))
+    try:
+        args.whisperx = input("  " + t("Install WhisperX too? [y/N] ")).strip().lower() in ("y", "yes")
+    except EOFError:
+        pass
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Create and install a VideoLingo environment")
     parser.add_argument("--shared", action="store_true", help=f"use shared venv at {SHARED_VENV}")
     parser.add_argument("--path", help="custom venv path; implies --shared-style external venv")
     parser.add_argument("--skip-install", action="store_true", help="only create/reuse the venv")
     parser.add_argument("--yes", action="store_true", help="recreate a wrong-version venv without asking")
+    parser.add_argument("--ask-whisperx", action="store_true", help="ask about WhisperX even with --yes")
     add_install_options(parser)
     return parser
 
@@ -158,6 +174,7 @@ def main() -> None:
         command = f"{python_exe} {SCRIPT_DIR / 'installer.py'} --yes"
         print("\n  " + t("The dependencies were not installed. To install them later: {command}").format(command=command))
         return
+    ask_whisperx(args)
     run_installer(python_exe, args)
     command = "uv run start.py"
     if target == SHARED_VENV:

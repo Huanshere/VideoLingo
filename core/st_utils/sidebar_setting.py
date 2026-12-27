@@ -142,6 +142,34 @@ def mai_settings():
     st.caption(t("MAI-Transcribe-2 is in public preview. Audio is sent to Azure Speech."))
 
 
+def whisperx_model_settings():
+    """Model of the WhisperX backend; the button looks up the current list on Hugging Face."""
+    from core.asr_backend.whisper_models import effective_model, fetch_models, model_options
+
+    language = load_key("whisper.language")
+    if language == "zh":
+        st.caption(t("Chinese always uses the Belle Whisper model."))
+        return
+    configured = effective_model(load_key_or("whisper.model", None), language)
+    options = model_options(configured, language, st.session_state.get("whisperx_models", ()))
+    model = st.selectbox(
+        t("WhisperX model"), options=options, index=options.index(configured),
+        help=t("large-v3 is the most accurate choice for most videos. A new model downloads on first use."),
+    )
+    if model != configured:
+        save_settings({"whisper.model": model})
+        st.rerun()
+    if st.button(t("Check for new models"), key="whisperx_check_models"):
+        try:
+            st.session_state["whisperx_models"] = fetch_models()
+        except Exception as e:
+            st.error(t("Could not get the model list from Hugging Face: {error}").replace("{error}", str(e)))
+        else:
+            st.rerun()
+    if "whisperx_models" in st.session_state:
+        st.caption(t("Models available: {count}").replace("{count}", str(len(options))))
+
+
 def recognition_settings():
     runtimes = {"local": t("Local"), "elevenlabs": t("ElevenLabs"), "mai": t("MAI-Transcribe-2")}
     if load_key("whisper.runtime") not in runtimes:
@@ -153,10 +181,12 @@ def recognition_settings():
     if runtime == "local":
         backend = config_select(t("Local ASR Backend"), "whisper.backend", {
             "qwen": t("Qwen3-ASR + ForcedAligner (default)"),
-            "whisperx": t("WhisperX (manual install)"),
+            "whisperx": t("WhisperX (optional)"),
         }, default="qwen")
-        if backend == "whisperx" and importlib.util.find_spec("whisperx") is None:
-            st.warning(t("WhisperX is not installed. Follow the manual page (docs/pages/docs/whisperx-manual.en-US.md) and install the extra packages yourself, or set whisper.backend to qwen."))
+        if backend == "whisperx":
+            if importlib.util.find_spec("whisperx") is None:
+                st.warning(t("WhisperX is not installed. Close VideoLingo and run `uv run start.py --whisperx` in its folder, or switch back to Qwen3-ASR."))
+            whisperx_model_settings()
     elif runtime == "elevenlabs":
         config_input(t("ElevenLabs API"), "whisper.elevenlabs_api_key")
     elif runtime == "mai":
@@ -265,6 +295,7 @@ def dubbing_settings():
         "custom_tts": t("Custom TTS"),
         "sf_cosyvoice2": t("SiliconFlow CosyVoice2"),
         "f5tts": t("F5-TTS"),
+        "voxcpm": t("ModelBest VoxCPM"),
     })
     if method == "sf_fish_tts":
         siliconflow_fish_settings()
@@ -276,12 +307,23 @@ def dubbing_settings():
         gpt_sovits_settings()
     elif method == "edge_tts":
         config_input(t("Edge TTS Voice"), "edge_tts.voice")
+    elif method == "voxcpm":
+        from core.st_utils.voxcpm_settings import voxcpm_settings
+        voxcpm_settings()
 
 
 def page_setting():
     # Wide enough for long model names
     st.markdown(
-        """<style>[data-testid="stSidebar"] {min-width: 420px; max-width: 420px;}</style>""",
+        """
+        <style>
+        [data-testid="stSidebar"] {
+            width: min(420px, 100vw) !important;
+            min-width: min(420px, 100vw) !important;
+            max-width: 420px !important;
+        }
+        </style>
+        """,
         unsafe_allow_html=True,
     )
     with st.expander(t("LLM Configuration"), expanded=True):

@@ -14,6 +14,10 @@ class StopTask(Exception):
     pass
 
 
+class NonRetryableError(StopTask):
+    """Ends the task like a stop, so no step retries it or falls back, but is shown as an error."""
+
+
 @dataclass
 class TaskRunner:
     """Manages a background thread that executes a sequence of steps with pause/stop control."""
@@ -155,10 +159,14 @@ class TaskRunner:
                 self.check_cancel()
 
             self.state = "completed"
+        except NonRetryableError as e:
+            self.error_msg = str(e)
+            self.state = "error"
         except StopTask:
             self.state = "stopped"
-        except Exception as e:
-            self.error_msg = str(e)
+        except (Exception, SystemExit) as e:  # a step that exits must not leave the task running forever
+            exited = isinstance(e, SystemExit) and not isinstance(e.code, str)
+            self.error_msg = f"The step exited with code {e.code or 0}" if exited else str(e)
             self.state = "error"
             traceback.print_exc()
         finally:

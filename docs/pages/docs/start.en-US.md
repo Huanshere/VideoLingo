@@ -28,6 +28,7 @@ VideoLingo provides multiple TTS integration methods. Here's a comparison (skip 
 | 🎙️ OpenAI TTS | [OpenLux](https://www.openlux.ai/register?aff=wKYu) | Realistic emotions | Chinese sounds foreign | 😕 | 🤩 |
 | 🎙️ Fish Audio | [Fish Audio](https://fish.audio) | Clones the voice of the video, or uses any voice of fish.audio | Paid API | 🤩 | 😃 |
 | 🎙️ SiliconFlow FishTTS | [SiliconFlow](https://cloud.siliconflow.cn/i/ttKDEsxE) | Voice Clone | Unstable cloning effect | 😃 | 😃 |
+| 🗣️ ModelBest VoxCPM | ModelBest | Multilingual, transcript-guided voice cloning | Requires a paid cloud API | 🤩 | 🤩 |
 | Edge TTS | Online service | No separate API key in this adapter | Requires network access | — | — |
 | 🗣️ GPT-SoVITS | Local | Best voice cloning | Only supports Chinese/English, requires local inference, complex setup | 🏆 | 🚫 |
 
@@ -35,6 +36,7 @@ VideoLingo provides multiple TTS integration methods. Here's a comparison (skip 
 - For OpenAI TTS, use [OpenLux](https://www.openlux.ai/register?aff=wKYu) with the same key as for the LLM. Another service with the speech endpoint of OpenAI works with `openai_tts.base_url` and `openai_tts.model` in `config.yaml`;
 - For Fish Audio, get the key at [fish.audio](https://fish.audio/app/api-keys/). The API is billed by usage and needs credit in the account; cloning costs nothing extra;
 - For F5-TTS, use [302AI](https://gpt302.saaslink.net/C2oHR9). It clones the voice of the video;
+- For ModelBest VoxCPM, set an API key in the sidebar. The model ID defaults to the verified `VoxCPM2` and remains editable for other models with the `speech_synthesis` capability. ModelBest does not currently expose a VoxCPM voice catalog, so the adapter uses the required `default` protocol value. Choose **Default Voice** for text-only synthesis, **Voice Clone** to send `ref_audio`, or **High-fidelity Clone** to additionally send `prompt_audio` and `prompt_text`. Clone modes let you upload one reference clip in the sidebar and use it for the whole video; High-fidelity Clone also reveals a field for the exact transcript of that clip. Without an upload, VideoLingo prefers the current clean clip. If it is unavailable, only a clean clip labelled with the same speaker can replace it. High-fidelity mode uses the chosen clip's own transcript. With no suitable reference, only that line uses the default voice.
 > For a custom TTS adapter, edit `core/tts_backend/custom_tts.py`.
 
 <details>
@@ -177,7 +179,7 @@ Local recognition transcribes with **Qwen3-ASR** and then produces word timestam
 - **Degenerate output**: if a window's transcript is one phrase looping, or much shorter than what its probe clips heard, it is retried in 60 s windows; if it is still degenerate, recognition stops with an error asking you to set the language, instead of passing a broken transcript on. With a manually selected language, a window whose transcript is unusually sparse (under 2 letters/digits per second) is checked against a few auto-language probe clips; if they heard far more it fails, and if the probes heard a different language it fails right away with a hint that the selected language may not match the audio (use auto or switch the model size), instead of passing a retry in another language downstream. A transcript whose writing system clearly does not fit the selected language (e.g. Korean text with English or Chinese selected, Japanese with almost no kana) fails the same way; that check reads the text only, adds no recognition time and runs after each window, so it stops at the first mismatching window. Silence and music never trigger this.
 - **Known limitation**: choosing the wrong language among languages written in Latin letters (e.g. Spanish selected for an English video) cannot be detected. The model may **translate** some windows into the selected language instead of transcribing what was said, leaving part original and part translation. Prefer `Auto`, or double-check the recognition language before processing.
 - The transcription cache distinguishes backend, model size and engine; changing any of them re-runs recognition.
-- WhisperX is not an installer option. To use it (including the Belle model for Chinese), install the packages yourself: [WhisperX (manual install)](whisperx-manual.en-US.md).
+- **WhisperX (optional)**: the first install asks whether to add it. To add or update it later, close VideoLingo and run `uv run start.py --whisperx`. Pick it under Local ASR Backend, where you can also choose its model. Windows and Linux only; see [WhisperX (optional)](whisperx-manual.en-US.md).
 - The official `qwenllm/qwen3-asr` Docker image can host a standalone Qwen3-ASR service, but VideoLingo does not call it directly.
 
 <a id="audiocpp-engine"></a>
@@ -210,6 +212,14 @@ Choose **ASR Runtime → MAI-Transcribe-2** in the sidebar, then select **Azure 
 
 Azure MAI uses the fast transcription API; OpenRouter uses its [dedicated audio transcription API](https://openrouter.ai/docs/guides/overview/multimodal/stt) with model `microsoft/mai-transcribe-2`. Both request clean text and word timestamps. OpenRouter uploads are split into roughly two-minute clips to fit its processing timeout. Audio is sent to the selected cloud provider and may incur charges. Azure MAI-Transcribe-2 is in public preview without an SLA; check that your resource region supports it. Provider and API version distinguish cached transcripts; credentials and resource region are excluded from cache identity. The [contributor's evaluation in #618](https://github.com/Huanshere/VideoLingo/pull/618) compared MAI with WhisperX, not the current Qwen3-ASR default.
 
+### LLM usage limits
+
+These settings are only in `config.yaml`:
+
+- `api.max_total_tokens`: stops the task with an error once the current video has used this many tokens. `0` (default) means unlimited. Requests already running still finish, so the total can end slightly above the limit. Finished replies are cached: raise the limit and run again to continue. Usage per step is in `output/gpt_log/usage.json`. The limit has no effect if the provider does not report token usage.
+- `api.thinking`: `disabled` (default) or `enabled`, sent only to the official DeepSeek API, where V4 thinks by default and uses more tokens.
+- `whisper.max_repetition_cycles`: stops before the LLM steps when a word or phrase of up to 4 words repeats this many times in a row. `0` (default) turns it off, because laughter or chants can also repeat.
+
 <a id="storage"></a>
 ### Where files are stored
 
@@ -234,7 +244,7 @@ To reuse what is already on your computer, set these as user environment variabl
 
 - Install a driver compatible with your NVIDIA GPU. `nvidia-smi` reports the driver's CUDA capability, not an installed Toolkit version.
 - On hosts, the installer selects PyTorch `cu128` for a reported capability >=12.8, otherwise `cu126` when NVIDIA is detected. An unreadable capability falls back to cu126, which is not a guarantee of compatibility with an old driver. Without NVIDIA it selects CPU packages. Compatible existing packages may be reused.
-- The default Qwen3-ASR runs on PyTorch and uses the CUDA runtime bundled with the PyTorch wheels; no separate cuBLAS/cuDNN installation is needed. A manual WhisperX install needs CUDA 12 cuBLAS and cuDNN 9; see [WhisperX (manual install)](whisperx-manual.en-US.md#cuda-runtime).
+- The default Qwen3-ASR runs on PyTorch and uses the CUDA runtime bundled with the PyTorch wheels; no separate cuBLAS/cuDNN installation is needed. WhisperX needs CUDA 12 cuBLAS and cuDNN 9; see [WhisperX (optional)](whisperx-manual.en-US.md#cuda-runtime).
 
 The installer selects Python wheels; it does not install a system CUDA Toolkit. Newer CUDA 13-capable drivers do not require CUDA 13 Python packages for this project.
 
@@ -259,7 +269,7 @@ The local HTTP API replaces Excel batch mode and shares the Streamlit pipeline. 
 
 6. **mlx cannot be resolved / no matching distribution on macOS**: mlx only ships wheels for Apple Silicon on macOS 14 or newer. Upgrade macOS first.
 
-7. **WhisperX errors** (`cublas64_12.dll not found`, segfaults, `Weights only load failed`, TorchCodec, etc.): these only occur with the WhisperX backend selected; see [WhisperX (manual install)](whisperx-manual.en-US.md#common-errors).
+7. **WhisperX errors** (`cublas64_12.dll not found`, segfaults, `Weights only load failed`, TorchCodec, etc.): these only occur with the WhisperX backend selected; see [WhisperX (optional)](whisperx-manual.en-US.md#common-errors).
 
 8. **spaCy model missing**: VideoLingo normally downloads the model when it is first needed. Check your internet connection, then retry the step.
 

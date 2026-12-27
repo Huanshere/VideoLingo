@@ -18,16 +18,12 @@ def custom_tts(text, save_path):
     speech_file_path = Path(save_path)
     speech_file_path.parent.mkdir(parents=True, exist_ok=True)
     
-    try:
-        # TODO: Implement your custom TTS logic here
-        # 1. Initialize your TTS client/model
-        # 2. Convert text to speech
-        # 3. Save the audio file to the specified path
-        pass
-        
-        print(f"Audio saved to {speech_file_path}")
-    except Exception as e:
-        print(f"Error occurred during TTS conversion: {str(e)}")
+    # TODO: Implement your custom TTS logic here and remove the error
+    # 1. Initialize your TTS client/model
+    # 2. Convert text to speech
+    # 3. Save the audio file to the specified path
+    raise NotImplementedError("Custom TTS has no code yet. Add yours to core/tts_backend/custom_tts.py "
+                              "or select another TTS method.")
 
 if __name__ == "__main__":
     # Test example

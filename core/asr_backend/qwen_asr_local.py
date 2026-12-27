@@ -213,9 +213,8 @@ def resolve_engine(requested=None, model=None):
         package = "mlx-audio" if engine == "mlx" else "qwen-asr"
         raise ImportError(
             f"Qwen ASR engine '{engine}' needs the '{package}' package. Rerun `python installer.py`. "
-            "To use WhisperX instead, follow docs/pages/docs/whisperx-manual.en-US.md "
-            "and install the extra packages yourself, then set whisper.backend to whisperx. "
-            "The installer does not install WhisperX."
+            "To use WhisperX instead, see docs/pages/docs/whisperx-manual.en-US.md, "
+            "then set whisper.backend to whisperx."
         )
     return engine
 

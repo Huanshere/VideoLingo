@@ -16,9 +16,9 @@ def _save(path, current, value, rerun=True):
     return value
 
 
-def config_input(label, path, rerun=False, **kwargs):
+def config_input(label, path, rerun=False, default="", **kwargs):
     """Text input; surrounding spaces of the entered text are dropped."""
-    current = str(load_key_or(path, "") or "")
+    current = str(load_key_or(path, default) or "")
     return _save(path, current, st.text_input(label, value=current, **kwargs).strip(), rerun)
 
 

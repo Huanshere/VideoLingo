@@ -168,7 +168,7 @@ uv run start.py --api
 ## مزوّدو LLM وASR وTTS
 يدعم VideoLingo صيغة API المشابهة لـ OpenAI وعدة واجهات TTS:
 - LLM: اختر مزوّدًا متوافقًا مع OpenAI Chat Completions ونموذجًا قادرًا على إرجاع JSON المنظَّم الذي يتطلبه سير العمل. يُوصى بـ[OpenLux](https://www.openlux.ai/register?aff=wKYu)؛ اضبط عنوان API على `https://api.openlux.ai/v1`. فضّل GPT-6 Luna بمعرّف النموذج `gpt-6-luna` لأفضل قيمة مقابل السعر، أو GPT-6 Sol بالمعرّف `gpt-6-sol` لجودة أفضل، أو Claude Opus 5.5 بالمعرّف `claude-opus-5-5` لأعلى جودة. تجد أسعار الوسيط (relay) في OpenLux في وثائق التثبيت. اضبط عنوان API والمفتاح والنموذج في الشريط الجانبي.
-- التعرف على الكلام: شغّل Qwen3-ASR + ForcedAligner محليًا (الافتراضي)، أو اختر ElevenLabs أو MAI-Transcribe-2 من الشريط الجانبي. يدعم MAI مفتاح Azure Speech أو مفتاح OpenRouter يُدخل في الشريط الجانبي؛ ويُرسل الصوت إلى المزوّد المختار وقد تترتب على ذلك رسوم. لا يثبّت المثبّت WhisperX؛ ولاستخدامه كمحرّك للتعرف على الكلام، اتبع [WhisperX (تثبيت يدوي)](../docs/pages/docs/whisperx-manual.en-US.md).
+- التعرف على الكلام: شغّل Qwen3-ASR + ForcedAligner محليًا (الافتراضي)، أو اختر ElevenLabs أو MAI-Transcribe-2 من الشريط الجانبي. يدعم MAI مفتاح Azure Speech أو مفتاح OpenRouter يُدخل في الشريط الجانبي؛ ويُرسل الصوت إلى المزوّد المختار وقد تترتب على ذلك رسوم. WhisperX محرّك اختياري يمكن للمثبّت إضافته؛ راجع [WhisperX (اختياري)](../docs/pages/docs/whisperx-manual.en-US.md).
 - TTS: OpenAI وFish Audio وSiliconFlow Fish/CosyVoice2 وGPT-SoVITS وEdge TTS وF5-TTS ومحوّل مخصص في `core/tts_backend/custom_tts.py`.
 
 للاطلاع على تعليمات التثبيت التفصيلية وإعداد LLM وطريقة الاستخدام، راجع الوثائق: [English](/docs/pages/docs/start.en-US.md) | [中文](/docs/pages/docs/start.zh-CN.md)
