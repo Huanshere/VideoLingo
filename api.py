@@ -1,7 +1,6 @@
 """Local, single-user API. Start from the repository root with uv run start.py --api."""
 from pathlib import Path
 import shutil
-import sys
 from threading import Lock
 from typing import Literal
 from urllib.parse import urlparse
@@ -10,16 +9,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from runtime_libraries import configure_utf8_console
 
-
-def _configure_utf8_console():
-    """Allow Rich and task threads to print Unicode on Windows."""
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
-
-
-_configure_utf8_console()
+configure_utf8_console()
 
 from core.pipeline import get_steps
 from core.task_runner import TaskRunner
@@ -72,8 +64,7 @@ def subtitle_file(path):
 
 
 def prepare_input(source, existing, subtitles=None):
-    from core._1_ytdlp import (download_video_ytdlp, write_input_manifest,
-                              sanitize_filename, GENERATED_AUDIO_NAMES, GENERATED_VIDEO_NAMES)
+    from core._1_ytdlp import download_video_ytdlp, input_destination, write_input_manifest
     from core._2_import_subtitles import add_input_subtitles
     if OUTPUT.exists() and any(OUTPUT.iterdir()):
         if existing == "archive":
@@ -86,14 +77,9 @@ def prepare_input(source, existing, subtitles=None):
     elif Path(source).suffix.lower() == ".srt":
         subtitles = Path(source)
     else:
-        source = Path(source)
-        name = sanitize_filename(source.stem) + source.suffix.lower()
-        if name.lower() in GENERATED_AUDIO_NAMES | GENERATED_VIDEO_NAMES:
-            name = "input_" + name
-        destination = OUTPUT / name
+        destination, kind = input_destination(Path(source).name, str(OUTPUT))
         shutil.copy2(source, destination)
-        kind = "video" if source.suffix.lower()[1:] in load_key("allowed_video_formats") else "audio"
-        write_input_manifest(str(destination), kind)
+        write_input_manifest(destination, kind)
     if subtitles:
         add_input_subtitles(subtitles.name, subtitles.read_bytes())
 

@@ -33,6 +33,7 @@ DYNAMIC_T_ARGS = {
     "st.py": {"runner.current_label", "runner.pause_message"},
     "core/st_utils/download_video_section.py": {"text"},
     "core/st_utils/tts_settings.py": {"name"},
+    "network_check.py": {"source.name"},
 }
 
 
