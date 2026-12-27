@@ -87,6 +87,13 @@ def test_text_without_word_times_is_an_error(service, words):
         _transcribe()
 
 
+@pytest.mark.parametrize('start,end', [(8, 11.1), (8, 11), (5, 3), (-1, 3), (2, float('nan')), (0, 12000)])
+def test_invalid_times_do_not_rescale_the_other_words(start, end):
+    words = [WORDS[0], {'word': 'late', 'start': start, 'end': end}]
+    with pytest.raises(ValueError, match='timestamp'):
+        backend.to_whisper({'words': words}, 0, 10, 'en')
+
+
 def test_silence_has_no_segments(service):
     service.responses = [_response(body={"text": "", "words": []})]
 

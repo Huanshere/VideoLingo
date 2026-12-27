@@ -1,6 +1,7 @@
 """AssemblyAI Universal speech recognition through OpenRouter's transcription API."""
 
 import base64
+import math
 import time
 
 import requests
@@ -57,8 +58,16 @@ def to_whisper(result, offset, duration, language):
         raise ValueError("AssemblyAI returned text without word timestamps")
     if any(word.get("start") is None or word.get("end") is None for word in words):
         raise ValueError("AssemblyAI returned a word without a timestamp")
-    # AssemblyAI itself counts in milliseconds, OpenRouter in seconds: times past the clip are milliseconds.
-    scale = 1000 if any(word["end"] > duration + 1 for word in words) else 1
+    # OpenRouter reports seconds. Accept the provider's integer millisecond format
+    # only with clear evidence; one slightly late timestamp must not shrink a clip.
+    times = [w[field] for w in words for field in ("start", "end")]
+    if any(type(t) not in (int, float) or not math.isfinite(t) or t < 0 for t in times):
+        raise ValueError("Invalid AssemblyAI timestamp")
+    last = max(times, default=0)
+    scale = 1000 if last >= max(100, duration * 2) and all(float(t).is_integer() for t in times) else 1
+    if (last / scale > duration + 0.1 or any(w['end'] < w['start'] for w in words)
+            or any(b['start'] < a['start'] for a, b in zip(words, words[1:]))):
+        raise ValueError("AssemblyAI timestamps out of order or outside the clip")
     words = [{"word": str(word.get("word") or word.get("text")).strip(),
               "start": offset + word["start"] / scale, "end": offset + word["end"] / scale} for word in words]
     segments = [{"text": text or " ".join(word["word"] for word in words), "start": words[0]["start"],
