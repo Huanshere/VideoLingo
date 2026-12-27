@@ -80,7 +80,7 @@ def update_key(key, new_value, add_missing=False):
 def save_settings(values):
     """Write {"section.key": value} together; sections that an older config.yaml does not have are created."""
     with lock:
-        data = _read()
+        data = _read() or {}
         for path, value in values.items():
             section = data
             for name in path.split('.')[:-1]:

@@ -75,12 +75,14 @@ def test_uploads_never_take_the_name_of_an_output(name, expected):
 
 
 def test_deleting_the_dubbing_removes_its_results_only(monkeypatch, tmp_path):
-    from core.utils.delete_retry_dubbing import DUBBING_FILES, delete_dubbing_files
+    from core.utils.delete_retry_dubbing import DUBBING_DIRS, DUBBING_FILES, delete_dubbing_files
     monkeypatch.chdir(tmp_path)
-    segments = Path("output/audio/segs")
-    segments.mkdir(parents=True)
-    kept = [Path("output/trans.srt"), Path("output/audio/raw.mp3")]
-    for path in [*map(Path, DUBBING_FILES), *kept, segments / "1.wav"]:
+    kept = [
+        Path("output/trans.srt"), Path("output/audio/raw.mp3"),
+        Path("output/audio/trans_subs_for_audio.srt"), Path("output/ass/subtitle/0.ass"),
+    ]
+    for path in [*map(Path, DUBBING_FILES), *kept, *(Path(d) / "1.wav" for d in DUBBING_DIRS)]:
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
     delete_dubbing_files()
     delete_dubbing_files()  # nothing left to delete is not an error
@@ -143,6 +145,11 @@ def test_model_box_lists_searches_and_accepts_any_name(monkeypatch, tmp_path):
     app.selectbox[0].set_value("typed-by-hand").run()
     assert not app.exception
     assert config_utils.load_key("api.model") == "typed-by-hand"
+
+    # Switching BASE_URL drops the model list of the previous service.
+    config_utils.save_settings({"api.base_url": "https://other.example.com"})
+    app.run()
+    assert app.selectbox[0].options == ["typed-by-hand"]
 
     config_utils.update_key("api.key", "wrong")
     app.button[0].click().run()

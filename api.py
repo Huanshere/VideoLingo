@@ -85,7 +85,7 @@ def prepare_input(source, existing, subtitles=None):
     elif Path(source).suffix.lower() == ".srt":
         subtitles = Path(source)
     else:
-        destination, kind = input_destination(Path(source).name)
+        destination, kind = input_destination(Path(source).name, str(OUTPUT))
         shutil.copy2(source, destination)
         write_input_manifest(destination, kind)
     if subtitles:

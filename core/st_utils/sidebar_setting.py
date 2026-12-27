@@ -6,7 +6,7 @@ from core._1_ytdlp import is_audio_only_input
 from core.st_utils.config_widgets import config_input, config_select, config_toggle
 from core.st_utils.tts_settings import is_openrouter_tts, select_tts_method
 from core.utils import *
-from core.utils.ask_gpt import list_models
+from core.utils.ask_gpt import list_models, normalize_base_url
 from core.utils.config_utils import save_settings
 
 
@@ -75,23 +75,27 @@ def recognition_languages(configured=None):
 
 def model_settings():
     """The model of the LLM: any name can be typed in, and the list of the service can be searched."""
+    endpoint = normalize_base_url(load_key_or("api.base_url", ""))
     if st.button(t("Fetch Model List"), key="fetch_models", width="stretch"):
         try:
             with st.spinner(t("Fetching models...")):
-                st.session_state["llm_models"] = list_models()
-            st.toast(t("Fetched {n} models").replace("{n}", str(len(st.session_state["llm_models"]))), icon="✅")
+                fetched = list_models()
+            st.session_state["llm_models"] = (endpoint, fetched)
+            st.toast(t("Fetched {n} models").replace("{n}", str(len(fetched))), icon="✅")
         except Exception as e:
             st.toast(t("Failed to fetch models, please check API Key and Base URL"), icon="❌")
             st.error(f"{type(e).__name__}: {str(e)[:300]}")
 
-    current = str(load_key("api.model") or "")
-    models = list(dict.fromkeys(name for name in (current, *st.session_state.get("llm_models", [])) if name))
+    cached = st.session_state.get("llm_models")
+    offered = cached[1] if isinstance(cached, tuple) and cached[0] == endpoint else ()
+    current = str(load_key_or("api.model", "") or "")
+    models = list(dict.fromkeys(name for name in (current, *offered) if name))
     selected = st.selectbox(
         t("MODEL"), models, index=0 if current else None, accept_new_options=True,
         placeholder=t("Search or enter model name"), label_visibility="collapsed",
     )
     if selected and selected.strip() != current:
-        update_key("api.model", selected.strip())
+        save_settings({"api.model": selected.strip()})
         st.rerun()
 
 def llm_settings():
