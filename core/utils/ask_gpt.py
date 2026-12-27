@@ -1,3 +1,4 @@
+import copy
 import os
 import re
 import json
@@ -18,27 +19,59 @@ from core.utils.decorator import except_handler
 LOCK = Lock()
 GPT_LOG_FOLDER = 'output/gpt_log'
 
+_answers = {}  # path of a log -> (version of the file, {(prompt, resp_type): resp})
+
+def _version(file):
+    try:
+        stat = os.stat(file)
+        return stat.st_mtime_ns, stat.st_size
+    except FileNotFoundError:
+        return None
+
+def _append_log(file, entry):
+    """Add to the JSON list in place: rewriting it for every request takes longer the longer it gets."""
+    text = json.dumps([entry], ensure_ascii=False, indent=4).encode('utf-8')
+    if not os.path.exists(file):
+        with open(file, 'wb') as f:
+            f.write(text)
+        return
+    with open(file, 'rb+') as f:
+        f.seek(max(0, f.seek(0, os.SEEK_END) - 16))
+        start, tail = f.tell(), f.read()
+        end = tail.rfind(b'}')
+        if end >= 0 and tail[end + 1:].strip() == b']':
+            f.seek(start + end + 1)
+            f.write(b',' + text[1:])
+        else:  # an empty list
+            f.seek(0)
+            text = json.dumps([*json.load(f), entry], ensure_ascii=False, indent=4).encode('utf-8')
+            f.seek(0)
+            f.write(text)
+        f.truncate()
+
 def _save_cache(model, prompt, resp_content, resp_type, resp, message=None, log_title="default"):
     with LOCK:
-        logs = []
-        file = os.path.join(GPT_LOG_FOLDER, f"{log_title}.json")
+        file = os.path.abspath(os.path.join(GPT_LOG_FOLDER, f"{log_title}.json"))
         os.makedirs(os.path.dirname(file), exist_ok=True)
-        if os.path.exists(file):
-            with open(file, 'r', encoding='utf-8') as f:
-                logs = json.load(f)
-        logs.append({"model": model, "prompt": prompt, "resp_content": resp_content, "resp_type": resp_type, "resp": resp, "message": message})
-        with open(file, 'w', encoding='utf-8') as f:
-            json.dump(logs, f, ensure_ascii=False, indent=4)
+        version, answers = _answers.get(file, (None, None))
+        known = answers is not None and version == _version(file)
+        _append_log(file, {"model": model, "prompt": prompt, "resp_content": resp_content, "resp_type": resp_type, "resp": resp, "message": message})
+        if known:
+            answers.setdefault((prompt, resp_type), copy.deepcopy(resp))
+            _answers[file] = (_version(file), answers)
 
 def _load_cache(prompt, resp_type, log_title):
     with LOCK:
-        file = os.path.join(GPT_LOG_FOLDER, f"{log_title}.json")
-        if os.path.exists(file):
-            with open(file, 'r', encoding='utf-8') as f:
-                for item in json.load(f):
-                    if item["prompt"] == prompt and item["resp_type"] == resp_type:
-                        return item["resp"]
-        return False
+        file = os.path.abspath(os.path.join(GPT_LOG_FOLDER, f"{log_title}.json"))
+        version, answers = _answers.get(file, (None, None))
+        if answers is None or version != _version(file):
+            version, answers = _version(file), {}
+            if version:
+                with open(file, 'r', encoding='utf-8') as f:
+                    for item in json.load(f):
+                        answers.setdefault((item["prompt"], item["resp_type"]), item["resp"])
+            _answers[file] = (version, answers)
+        return copy.deepcopy(answers.get((prompt, resp_type), False))
 
 # ------------
 # api key
