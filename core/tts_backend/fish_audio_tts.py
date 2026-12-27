@@ -1,9 +1,10 @@
 import io
-import os
 import re
 import struct
 from pathlib import Path
 
+import pandas as pd
+from pydub.exceptions import CouldntDecodeError
 import msgpack
 import requests
 from pydub import AudioSegment
@@ -26,24 +27,39 @@ def _wav_bytes(audio):
     return buffer.getvalue()
 
 
-def stable_reference(task_df):
-    """The first lines of the video as one reference for all lines: (WAV bytes, the text spoken in it)."""
+class ReferenceError(FileNotFoundError):
+    """A provider retry cannot repair an invalid local reference."""
+
+
+def stable_reference(task_df, number=None):
+    """Use complete clips and their matching transcripts from the target voice."""
+    candidates = task_df
+    column = next((key for key in ("speaker_id", "speaker") if key in task_df), None)
+    if column and (task_df[column].notna().any() or "reference_clean" in task_df):
+        target = task_df.loc[task_df.number == number, column]
+        if len(target) != 1 or pd.isna(target.iloc[0]):
+            raise ReferenceError(f"Ambiguous speaker in cue {number}. Split or label it before cloning.")
+        candidates = task_df[task_df[column] == target.iloc[0]]
+
+    if "reference_clean" in candidates:
+        candidates = candidates[candidates.reference_clean.eq(True)]
     audio, texts = AudioSegment.empty(), []
-    for _, row in task_df.iterrows():
-        path = os.path.join(_AUDIO_REFERS_DIR, f"{row['number']}.wav")
-        if not os.path.exists(path):
+    for row in candidates.itertuples():
+        path = Path(_AUDIO_REFERS_DIR) / f"{row.number}.wav"
+        if pd.isna(row.origin) or not str(row.origin).strip():
             continue
-        clip = AudioSegment.from_file(path)
-        if len(audio) + len(clip) > MAX_REFERENCE_SECONDS * 1000:
-            if not texts:  # one line that is longer than the limit
-                audio, texts = clip[:MAX_REFERENCE_SECONDS * 1000], [str(row['origin'])]
-            break
-        audio += clip
-        texts.append(str(row['origin']))
+        try:
+            clip = AudioSegment.from_file(str(path)).set_channels(1)
+        except (OSError, CouldntDecodeError, EOFError):
+            continue
+        if len(clip) < 500 or clip.dBFS < -50 or len(audio) + len(clip) > MAX_REFERENCE_SECONDS * 1000:
+            continue
+        audio += clip.apply_gain(min(-20 - clip.dBFS, -1 - clip.max_dBFS))
+        texts.append(str(row.origin).strip())
         if len(audio) >= MIN_REFERENCE_SECONDS * 1000:
             break
     if not texts:
-        raise FileNotFoundError(f"No reference audio of the video in {_AUDIO_REFERS_DIR}")
+        raise ReferenceError(f"No usable reference audio for cue {number} in {_AUDIO_REFERS_DIR}")
     return _wav_bytes(audio), " ".join(texts)
 
 
@@ -63,7 +79,6 @@ def _with_length(wav):
             + struct.pack("<I", len(wav) - data - 8) + wav[data + 8:])
 
 
-@except_handler("Failed to generate audio using Fish Audio", retry=3, delay=1)
 def fish_audio_tts(text, save_as, number=None, task_df=None):
     settings = load_key("fish_audio")
     mode = settings.get("mode") or "clone"
@@ -78,7 +93,7 @@ def fish_audio_tts(text, save_as, number=None, task_df=None):
         if not payload["reference_id"]:
             raise ValueError("Fish Audio: the mode `preset` needs a voice id (fish_audio.voice_id)")
     else:
-        audio, reference_text = stable_reference(task_df)
+        audio, reference_text = stable_reference(task_df, number)
         payload["references"] = [{"audio": audio, "text": reference_text}]
 
     headers = {
@@ -86,6 +101,11 @@ def fish_audio_tts(text, save_as, number=None, task_df=None):
         "Content-Type": "application/msgpack",  # JSON cannot carry the reference audio
         "model": settings.get("model") or DEFAULT_MODEL,
     }
+    _request(headers, payload, save_as)
+
+
+@except_handler("Failed to generate audio using Fish Audio", retry=3, delay=1)
+def _request(headers, payload, save_as):
     response = requests.post(API_URL, headers=headers, data=msgpack.packb(payload, use_bin_type=True), timeout=180)
     if response.status_code != 200:
         raise ValueError(f"Fish Audio request failed: HTTP {response.status_code} {response.text[:200]}")
