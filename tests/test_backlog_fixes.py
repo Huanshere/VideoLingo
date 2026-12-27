@@ -199,7 +199,9 @@ def _refer_audio(monkeypatch, tmp_path):
     monkeypatch.setattr(refer, "find_spec", lambda name: None)
     monkeypatch.setattr(refer.pd, "read_excel", lambda path: pd.DataFrame(
         {"number": [1, 2], "start_time": ["00:00:00,000", "00:00:01,000"], "end_time": ["00:00:01,000", "00:00:02,000"]}))
-    monkeypatch.setattr(refer.sf, "read", lambda path: (np.zeros(32000, dtype="float32"), 16000))
+    source = tmp_path / "raw.wav"
+    refer.sf.write(source, np.zeros(32000, dtype="float32"), 16000)
+    monkeypatch.setattr(refer, "_RAW_AUDIO_FILE", str(source))
     return refer, refers, segs
 
 
