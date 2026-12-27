@@ -261,3 +261,9 @@ Excel 批处理已由本地 HTTP API 替代，与 Streamlit 共用处理流程�
 8. **spaCy 模型缺失**：VideoLingo 首次用到模型时通常会自动下载。检查网络连接，再重试这一步。
 
 9. **Torch 组件版本不一致**：关闭 VideoLingo 后重新启动即可修复：Windows 双击 `OneKeyStart.bat`，源码安装运行 `uv run start.py`。Intel Mac 使用 Torch/torchaudio 2.2.2、torchvision 0.17.2；其他平台使用 2.8.0、0.23.0。三者需要匹配。Intel Mac 不会自动安装 Demucs。
+
+### OpenRouter 语音预设
+
+如需使用可选的 OpenRouter TTS，请在配音设置中选择 **OpenRouter**，并输入 OpenRouter API 密钥。文本会发送给 OpenRouter，可能产生费用。根据 [OpenRouter TTS 文档](https://openrouter.ai/docs/guides/overview/multimodal/tts)，Gemini TTS 支持 WAV 格式。该预设使用 `google/gemini-2.5-flash-tts` 模型和 `Kore` 音色，通过 `https://openrouter.ai/api/v1/audio/speech` 输出 WAV 音频。可用性和价格由 OpenRouter 决定；本项目尚未对这项集成做过实际联网验证。
+
+手动配置时，请设置 `tts_method: openai_tts`、`openai_tts.provider: openrouter`，并填写 `openai_tts.openrouter_api_key`。OpenRouter 密钥与 `openai_tts.api_key` 分开填写；`base_url`、`model` 和 `voice` 是 OpenLux/自定义服务的旧配置，不会覆盖这个预设。仅支持 Kore 音色。要切回 OpenLux，可在界面中选择它，或设置 `provider: openlux`。如果旧的 `base_url` 里填的是 OpenRouter 地址，程序会拒绝该配置，以免把旧密钥发送给 OpenRouter。
