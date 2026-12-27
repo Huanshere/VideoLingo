@@ -42,6 +42,11 @@ def seconds(*pairs):
     return [(int(a * SR), int(b * SR)) for a, b in pairs]
 
 
+def send_fixture(key, language, data, label, session):
+    body = fonada_asr.post_audio(key, language, ('phrases.flac', data, 'audio/flac'), label, session)
+    return fonada_asr.slot_texts(body, 1)[0]
+
+
 class CredentialTests(unittest.TestCase):
     def test_missing_key_and_auto_language_fail_before_any_work(self):
         cases = [({"whisper.fonada_api_key": ""}, "fonada_api_key"),
@@ -98,7 +103,7 @@ class TransportTests(unittest.TestCase):
 
     def test_request_sends_file_and_language_and_reads_text(self):
         session = Session(response(200, {"text": " नमस्ते दुनिया ", "transcript_chunks": []}))
-        text = fonada_asr.transcribe_clip("secret", "hi", b"RIFF", "0-1s", session)
+        text = send_fixture("secret", "hi", b"RIFF", "0-1s", session)
         self.assertEqual(text, "नमस्ते दुनिया")
         url, kwargs = session.calls[0]
         self.assertEqual(url, "https://api.fonada.ai/v1/speech-to-text")
@@ -108,24 +113,24 @@ class TransportTests(unittest.TestCase):
 
     def test_empty_transcript_means_no_speech_not_failure(self):
         session = Session(response(502, {"detail": {"error": "empty_transcript", "message": "x"}}))
-        self.assertEqual(fonada_asr.transcribe_clip("k", "en", b"RIFF", "", session), "")
+        self.assertEqual(send_fixture("k", "en", b"RIFF", "", session), "")
         self.assertEqual(len(session.calls), 1)
 
     def test_exhausted_credits_are_not_retried_although_status_is_429(self):
         session = Session(response(429, {"detail": {"error": "credits_exhausted"}}))
         with self.assertRaisesRegex(fonada_asr.FonadaError, "credits are exhausted"):
-            fonada_asr.transcribe_clip("k", "en", b"RIFF", "", session)
+            send_fixture("k", "en", b"RIFF", "", session)
         self.assertEqual(len(session.calls), 1)
 
     def test_rate_limit_waits_out_the_minute_without_using_attempts(self):
         limited = lambda: response(429, {"detail": {"error": "rate_limit_exceeded",
                                                     "message": "You can make 10 requests per minute."}})
         session = Session(*[limited() for _ in range(fonada_asr.ATTEMPTS + 1)], response(200, {"text": "ok"}))
-        self.assertEqual(fonada_asr.transcribe_clip("k", "en", b"RIFF", "", session), "ok")
+        self.assertEqual(send_fixture("k", "en", b"RIFF", "", session), "ok")
         self.assertEqual([c.args[0] for c in self.sleep.call_args_list], [60.0] * (fonada_asr.ATTEMPTS + 1))
         session = Session(*[limited() for _ in range(fonada_asr.RATE_LIMIT_WAITS + 1)])
         with self.assertRaisesRegex(fonada_asr.FonadaError, "fonada_requests_per_minute"):
-            fonada_asr.transcribe_clip("k", "en", b"RIFF", "", session)
+            send_fixture("k", "en", b"RIFF", "", session)
 
     def test_limiter_allows_n_starts_per_minute(self):
         now = [0.0]
@@ -144,13 +149,13 @@ class TransportTests(unittest.TestCase):
     def test_server_errors_and_timeouts_retry_a_bounded_number_of_times(self):
         session = Session(response(503, {}), requests.Timeout(), response(500, {"detail": {"error": "transcription_failed"}}))
         with self.assertRaisesRegex(fonada_asr.FonadaError, "HTTP 500"):
-            fonada_asr.transcribe_clip("k", "en", b"RIFF", "", session)
+            send_fixture("k", "en", b"RIFF", "", session)
         self.assertEqual(len(session.calls), fonada_asr.ATTEMPTS)
 
     def test_client_errors_fail_at_once_without_leaking_the_key(self):
         session = Session(response(401, {"detail": {"error": "invalid_key", "message": "bad key secret-123"}}))
         with self.assertRaises(fonada_asr.FonadaError) as caught:
-            fonada_asr.transcribe_clip("secret-123", "en", b"RIFF", "", session)
+            send_fixture("secret-123", "en", b"RIFF", "", session)
         self.assertIn("rejected the API key", str(caught.exception))
         self.assertNotIn("secret-123", str(caught.exception))
         self.assertEqual(len(session.calls), 1)
@@ -158,25 +163,34 @@ class TransportTests(unittest.TestCase):
     def test_unsupported_language_names_the_supported_codes(self):
         session = Session(response(400, {"detail": {"error": "unsupported_language"}}))
         with self.assertRaisesRegex(fonada_asr.FonadaError, "does not support language 'xx'.*ta"):
-            fonada_asr.transcribe_clip("k", "xx", b"RIFF", "", session)
+            send_fixture("k", "xx", b"RIFF", "", session)
 
     def test_requests_over_the_25_mb_limit_are_never_sent(self):
         session = Session()
         with self.assertRaisesRegex(fonada_asr.FonadaError, "25000000"):
-            fonada_asr.transcribe_clip("k", "en", b"x" * (fonada_asr.MAX_REQUEST_BYTES + 1), "", session)
+            send_fixture("k", "en", b"x" * (fonada_asr.MAX_REQUEST_BYTES + 1), "", session)
         self.assertEqual(session.calls, [])
 
     def test_finished_utterances_are_reused_without_another_request(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(
             fonada_asr, "CHECKPOINT_DIR", Path(directory)
-        ), patch.object(fonada_asr, "transcribe_clip", return_value="hello") as send:
-            self.assertEqual(fonada_asr.transcribe_cached("k", "en", b"a", ""), "hello")
-            self.assertEqual(fonada_asr.transcribe_cached("k", "en", b"a", ""), "hello")
-            self.assertEqual(fonada_asr.transcribe_cached("k", "hi", b"a", ""), "hello")
+        ), patch.object(fonada_asr, 'load_audio', return_value=np.ones(SR, np.float32)), patch.object(
+            fonada_asr, 'speech_regions', return_value=[(0, SR)]
+        ), patch.object(fonada_asr, 'load_key_or', return_value=True), patch.object(
+            fonada_asr, 'transcribe_batch', return_value=['hello']
+        ) as send:
+            for language in ('en', 'en', 'hi'):
+                with patch.object(fonada_asr, 'configured_credentials', return_value=('k', language)):
+                    result = fonada_asr.transcribe_audio_fonada('raw', 'voice', end=1)
+                    self.assertEqual(result['segments'][0]['text'], 'hello')
         self.assertEqual(send.call_count, 2)
 
 
 class BatchTests(unittest.TestCase):
+    def test_single_slot_can_return_only_a_chunk(self):
+        self.assertEqual(fonada_asr.slot_texts({'transcript_chunks': [{'text': 'last'}]}, 1), ['last'])
+        self.assertEqual(fonada_asr.slot_texts({'text': 'first'}, 1), ['first'])
+
     def test_each_phrase_gets_its_own_slot_with_silence_around_it(self):
         clips = [np.full(SR, 0.5, np.float32), np.full(2 * SR, 0.25, np.float32)]
         audio = fonada_asr.slot_layout(clips)
@@ -211,6 +225,14 @@ class BatchTests(unittest.TestCase):
 
 
 class TimingTests(unittest.TestCase):
+    def test_shared_boundaries_do_not_merge_a_whole_chain(self):
+        words = pd.DataFrame({'start': [0,0,6,6,12,12,18,18], 'end': [6,6,12,12,18,18,24,24]})
+        df = pd.DataFrame({'Source': ['a','b c','d e','f g','h'],
+                           'timestamp': [(0,6),(0,12),(6,18),(12,24),(18,24)]})
+        result = merge_shared_spans(df, words)
+        self.assertEqual(result['timestamp'].tolist(), [(0,6),(6,12),(12,18),(18,24)])
+        self.assertEqual(' '.join(result['Source']), 'a b c d e f g h')
+
     def test_every_word_keeps_the_measured_utterance_span(self):
         segment = fonada_asr.utterance_segment("aaj mausam accha hai", 12.5, 15.0)
         table = process_transcription({"segments": [segment]})

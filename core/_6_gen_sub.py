@@ -105,25 +105,34 @@ def get_sentence_timestamps(df_words, df_sentences):
     return time_stamp_list
 
 def merge_shared_spans(df, df_words):
-    """Merge consecutive lines cut from one utterance into one cue.
-
-    FonadaLabs times whole utterances, so all words of an utterance carry its span and
-    splitting that span between lines would invent timing. Word-timed lines are left alone,
-    also when two of them overlap by a few milliseconds.
+    """Assign a shared utterance to one cue. Keep both lines when a measured
+    boundary separates them, and merge only lines confined to the same span.
     """
     sizes = df_words.groupby(["start", "end"]).size()
     shared = set(sizes[sizes > 1].index)
+    if not shared:
+        return df
+    spans = list(sizes.index)
+    next_start = {a: b[0] for a, b in zip(spans, spans[1:])}
+    previous_end = {b: a[1] for a, b in zip(spans, spans[1:])}
     text_columns = [c for c in ("Source", "Translation") if c in df.columns]
     rows = []
     for row in df.to_dict("records"):
-        # The last line ends and this one starts inside the same utterance
-        if rows and (row["timestamp"][0], rows[-1]["timestamp"][1]) in shared:
+        start, end = row['timestamp']
+        overlap = (start, rows[-1]['timestamp'][1]) if rows else None
+        if overlap in shared:
             last = rows[-1]
-            for column in text_columns:
-                last[column] = " ".join(p for p in (str(last[column]).strip(), str(row[column]).strip()) if p)
-            last["timestamp"] = (last["timestamp"][0], max(last["timestamp"][1], row["timestamp"][1]))
-        else:
-            rows.append(dict(row))
+            before, boundary = last['timestamp']
+            if end > boundary and boundary <= next_start.get(overlap, end) < end:
+                row['timestamp'] = (next_start[overlap], end)
+            elif before < previous_end.get(overlap, before) <= start:
+                last['timestamp'] = (before, previous_end[overlap])
+            else:
+                for column in text_columns:
+                    last[column] = " ".join(p for p in (str(last[column]).strip(), str(row[column]).strip()) if p)
+                last['timestamp'] = (before, max(boundary, end))
+                continue
+        rows.append(row)
     return pd.DataFrame(rows, columns=df.columns).reset_index(drop=True)
 
 def align_timestamp(df_text, df_translate, subtitle_output_configs: list, output_dir: str, for_display: bool = True):

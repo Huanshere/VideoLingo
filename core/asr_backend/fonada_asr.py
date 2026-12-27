@@ -22,8 +22,8 @@ from core.utils import check_cancel, load_key, load_key_or
 
 API_URL = "https://api.fonada.ai/v1/speech-to-text"
 MODEL = "kapture_v3_1"
-CACHE_IDENTITY = f"{MODEL}:utterance:v1"
-BATCH_IDENTITY = f"{MODEL}:slots24:v1"
+CACHE_IDENTITY = f"{MODEL}:slots24:v2"
+PHRASE_IDENTITY = f"{MODEL}:utterance:v1"  # Reuse paid phrases from earlier runs.
 # Kapture 3.1 languages when this integration was written; Fonada validates the code itself.
 LANGUAGES = {
     "en": "English", "hi": "हिन्दी (Hindi / Hinglish)", "bn": "বাংলা (Bengali)",
@@ -252,12 +252,6 @@ MESSAGES = {
 }
 
 
-def transcribe_clip(api_key, language, audio_wav, label="", session=requests, limiter=None):
-    """One Fonada request -> transcript text ('' when Fonada heard no speech)."""
-    body = post_audio(api_key, language, ("utterance.wav", audio_wav, "audio/wav"), label, session, limiter)
-    return response_text(body) if body is not None else ""
-
-
 def post_audio(api_key, language, file, label="", session=requests, limiter=None, timeout=TIMEOUT_SECONDS):
     """POST one upload; the JSON body, or None when Fonada heard no speech at all."""
     audio = file[1]
@@ -336,9 +330,13 @@ def slot_texts(body, count):
     """Per-slot texts from Fonada's transcript_chunks, or FonadaError if the layout differs."""
     if body is None:
         return [""] * count
-    if count == 1:
-        return [response_text(body)]
     chunks = body.get("transcript_chunks") if isinstance(body, dict) else None
+    if count == 1:
+        text = response_text(body)
+        if text or not chunks:
+            return [text]
+        if len(chunks) == 1:
+            return [response_text(chunks[0])]
     if not isinstance(chunks, list) or len(chunks) != count:
         raise FonadaError(f"FonadaLabs split a batch of {count} phrases into "
                           f"{len(chunks) if isinstance(chunks, list) else 'no'} chunks; "
@@ -367,22 +365,8 @@ def transcribe_batch(api_key, language, clips, label="", session=requests, limit
 
 
 def _checkpoint_path(audio_wav, language):
-    digest = hashlib.sha256(audio_wav + f"\0{language}\0{CACHE_IDENTITY}".encode()).hexdigest()
+    digest = hashlib.sha256(audio_wav + f"\0{language}\0{PHRASE_IDENTITY}".encode()).hexdigest()
     return CHECKPOINT_DIR / f"{digest}.json"
-
-
-def transcribe_cached(api_key, language, audio_wav, label, use_cache=True):
-    """Utterance requests are content-addressed, so a failed long run resumes unbilled."""
-    path = _checkpoint_path(audio_wav, language)
-    if use_cache and path.is_file():
-        return json.loads(path.read_text(encoding="utf-8"))["text"]
-    text = transcribe_clip(api_key, language, audio_wav, label)
-    if use_cache:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"text": text}, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
-    return text
 
 
 # ------------------------------------------------------------------
@@ -411,14 +395,20 @@ def transcribe_audio_fonada(raw_audio_path, vocal_audio_path, start=None, end=No
            f"for {start:.1f}-{end:.1f}s[/cyan]")
 
     use_cache = bool(load_key_or("whisper.cache", True))
+    paths = [_checkpoint_path(wav_bytes(audio[a:b]), language) for a, b in utterances] if use_cache else []
     texts = [None] * len(utterances)
     todo = []
-    for i, (a, b) in enumerate(utterances):
-        path = _checkpoint_path(wav_bytes(audio[a:b]), language)
-        if use_cache and path.is_file():
-            texts[i] = json.loads(path.read_text(encoding="utf-8"))["text"]
-        else:
-            todo.append(i)
+    for i in range(len(utterances)):
+        if use_cache and paths[i].is_file():
+            try:
+                entry = json.loads(paths[i].read_text(encoding="utf-8"))
+                text = entry['text']
+                if isinstance(text, str) and (text or entry.get('version') == CACHE_IDENTITY):
+                    texts[i] = text
+                    continue
+            except (OSError, ValueError, TypeError, KeyError):
+                pass
+        todo.append(i)
     batches = [todo[k:k + BATCH_SLOTS] for k in range(0, len(todo), BATCH_SLOTS)]
     rprint(f"[cyan]FonadaLabs: {len(utterances) - len(todo)} phrases cached, {len(todo)} to send in "
            f"{len(batches)} request(s); billed audio ~{len(todo) * SLOT_SECONDS / 60:.1f} min "
@@ -434,11 +424,10 @@ def transcribe_audio_fonada(raw_audio_path, vocal_audio_path, start=None, end=No
         for i, text in zip(batch, results):
             texts[i] = text
             if use_cache:
-                a, b = utterances[i]
-                path = _checkpoint_path(wav_bytes(audio[a:b]), language)
+                path = paths[i]
                 path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = path.with_suffix(".tmp")
-                tmp.write_text(json.dumps({"text": text}, ensure_ascii=False), encoding="utf-8")
+                tmp.write_text(json.dumps({"text": text, "version": CACHE_IDENTITY}, ensure_ascii=False), encoding="utf-8")
                 tmp.replace(path)
 
     kept = [(span, text) for span, text in zip(utterances, texts) if text]
