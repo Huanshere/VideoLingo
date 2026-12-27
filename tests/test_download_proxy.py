@@ -74,8 +74,7 @@ def test_preview_uses_download_proxy_setting(monkeypatch, proxy):
             assert url == 'https://video.example.com/item'
             assert download is False
             return {'title': 'Example'}
-    monkeypatch.setattr('yt_dlp.YoutubeDL', Preview)
-    namespace = {'os': os, 'load_key': lambda key: {'proxy': proxy}}
+    namespace = {'os': os, 'load_key': lambda key: {'proxy': proxy}, 'update_ytdlp': lambda: Preview}
     exec(compile(tree, str(source), 'exec'), namespace)
 
     assert namespace['get_video_info_ytdlp']('https://video.example.com/item') == {'title': 'Example'}

@@ -89,7 +89,7 @@ def get_video_info_ytdlp(url):
         **_youtube_network_options(),
     }
 
-    from yt_dlp import YoutubeDL
+    YoutubeDL = update_ytdlp()
     with YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=False)
     return _get_youtube_metadata(info)
