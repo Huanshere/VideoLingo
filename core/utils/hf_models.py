@@ -32,22 +32,28 @@ snapshot_download(repo, ignore_patterns=ignored)
 """
 
 
+def _nonempty(path):
+    return path.is_file() and path.stat().st_size > 0
+
+
 def _has_weights(folder):
     folder = Path(folder)
-    if not (folder / "config.json").is_file():
+    if not _nonempty(folder / "config.json"):
         return False
     for index in folder.glob("*.index.json"):
-        shards = set(json.loads(index.read_text(encoding="utf-8")).get("weight_map", {}).values())
-        return all((folder / shard).is_file() for shard in shards)
-    return any(path.is_file() and path.stat().st_size > 0
+        try:
+            shards = json.loads(index.read_text(encoding="utf-8"))["weight_map"]
+        except (OSError, ValueError, TypeError, KeyError):
+            return False
+        return isinstance(shards, dict) and bool(shards) and all(
+            isinstance(shard, str) and _nonempty(folder / shard) for shard in shards.values())
+    return any(_nonempty(path)
                for pattern in ("*.safetensors", "*.bin") for path in folder.glob(pattern))
 
 
 def _has_files(folder, required):
     folder = Path(folder)
-    return _has_weights(folder) and all(
-        (folder / name).is_file() and (folder / name).stat().st_size > 0 for name in required
-    )
+    return _has_weights(folder) and all(_nonempty(folder / name) for name in required)
 
 
 def cached_model(repo_id, required=()):

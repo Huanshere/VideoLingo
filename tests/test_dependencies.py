@@ -168,10 +168,12 @@ def test_only_packages_dropped_by_videolingo_are_removed(monkeypatch, tmp_path, 
     monkeypatch.setattr(installer, 'read_base_requirements', lambda: ['streamlit>=1', 'uvicorn; sys_platform == "win32"'])
     _distributions(monkeypatch, {
         'streamlit': ['Shared_Lib>=2'], 'shared-lib': [], 'uvicorn': ['websockets; extra == "server"'], 'websockets': [],
-        'old-tool': ['old-lib', 'shared-lib'], 'old-lib': [], 'my-own-package': [], 'torch': [], 'pip': [],
+        'old-tool': ['old-lib', 'shared-lib'], 'old-lib': [], 'my-own-package': ['plugin-lib'], 'torch': [], 'pip': [],
+        'plugin-lib': ['inner-lib'], 'inner-lib': [],
     })
     monkeypatch.setattr(installer, 'load_state', lambda: {
-        'packages': ['streamlit', 'shared-lib', 'uvicorn', 'websockets', 'old-tool', 'old-lib', 'already-gone']})
+        'packages': ['streamlit', 'shared-lib', 'uvicorn', 'websockets', 'old-tool', 'old-lib', 'already-gone',
+                     'plugin-lib', 'inner-lib']})
     removed = []
     monkeypatch.setattr(installer.package_manager, 'uninstall', lambda packages, run: removed.extend(packages))
     installer.remove_dropped_packages()

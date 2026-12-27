@@ -32,8 +32,21 @@ def test_batch_file_calls_start_and_keeps_its_status(tmp_path, arguments, status
     assert result.returncode == status, result.stdout + result.stderr
     assert not result.stderr, result.stderr
     call = (tools / "calls.txt").read_text().strip()
-    assert call.startswith("run --no-project --python 3.12 start.py")
+    assert call.startswith("run --no-project --python 3.12 ")
+    if arguments:
+        assert '--offline --no-python-downloads start.py --check' in call
     assert call.endswith("--check" if arguments else '.log"')
+
+
+def test_shared_setup_prints_the_matching_start_command(monkeypatch, capsys):
+    import setup_env as setup
+    monkeypatch.setattr(setup, 'configure_utf8_console', lambda: None)
+    monkeypatch.setattr(setup, 'install_uv', lambda: None)
+    monkeypatch.setattr(setup, 'create_venv', lambda target, yes: setup.venv_python(target))
+    monkeypatch.setattr(setup, 'run_installer', lambda *args: None)
+    monkeypatch.setattr(sys, 'argv', ['setup_env.py', '--shared'])
+    setup.main()
+    assert 'uv run start.py --shared' in capsys.readouterr().out
 
 
 def test_app_output_reaches_the_console_and_the_log(tmp_path, capsys):

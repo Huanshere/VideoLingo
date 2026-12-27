@@ -267,7 +267,10 @@ def compare_sources(mode: str, groups: dict[str, list[Source]]) -> dict[str, str
     def fastest_mirror(label):
         official, *mirrors = groups[label]
         ranked = {source: results[label][source] for source in mirrors}
-        return min(mirrors, key=lambda source: (ranked[source].seconds(source), ranked[source].latency))
+        available = [source for source, result in ranked.items() if result.latency < float('inf')]
+        if not available and mode == 'mirror':
+            raise SystemExit(f"{label}: {t('mirror')} {t('unavailable')}")
+        return min(available, key=lambda source: (ranked[source].seconds(source), ranked[source].latency), default=official)
 
     official = {label: sources[0] for label, sources in groups.items()}
     mirrors = {label: fastest_mirror(label) for label in groups}

@@ -243,10 +243,10 @@ def reachable(graph: dict[str, set[str]], roots) -> set[str]:
     return visited
 
 
-def required_by_other_packages(names: list[str]) -> set[str]:
+def required_by_other_packages(names, *, extras=False) -> set[str]:
     """Candidates that a package outside the list requires, directly or not."""
     candidates = {canonical_name(name) for name in names}
-    graph = dependency_graph()
+    graph = dependency_graph(extras=extras)
     return candidates & reachable(graph, graph.keys() - candidates)
 
 
@@ -266,7 +266,10 @@ def remove_dropped_packages() -> None:
     """
     if Path(sys.prefix).resolve() != ROOT / ".venv":
         return
-    dropped = sorted(set(load_state().get("packages", [])) - needed_packages())
+    candidates = set(load_state().get("packages", [])) - needed_packages()
+    if not candidates:
+        return
+    dropped = sorted(candidates - required_by_other_packages(candidates, extras=True))
     dropped = [f"{name}=={package_version(name)}" for name in dropped if package_version(name)]
     if not dropped:
         return

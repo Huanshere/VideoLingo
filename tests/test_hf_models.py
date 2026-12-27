@@ -27,6 +27,11 @@ def test_incomplete_downloads_are_recognized(tmp_path):
     assert not models._has_weights(sharded)
     (sharded / "model-2.safetensors").write_bytes(b"x")
     assert models._has_weights(sharded)
+    (sharded / 'model-2.safetensors').write_bytes(b'')
+    assert not models._has_weights(sharded)
+    for content in ('{}', '{', '{"weight_map":{}}'):
+        (sharded / 'model.safetensors.index.json').write_text(content)
+        assert not models._has_weights(sharded)
 
 
 @pytest.mark.parametrize("official,mirror,first", [

@@ -159,7 +159,11 @@ def main() -> None:
         print("\n  " + t("The dependencies were not installed. To install them later: {command}").format(command=command))
         return
     run_installer(python_exe, args)
-    command = "uv run start.py" if target in (LOCAL_VENV, SHARED_VENV) else f"{python_exe} -m streamlit run st.py"
+    command = "uv run start.py"
+    if target == SHARED_VENV:
+        command += " --shared"
+    elif target != LOCAL_VENV:
+        command = f'"{python_exe}" -m streamlit run st.py'
     print("\n  " + t("Setup complete. Start with: {command}").format(command=command))
 
 

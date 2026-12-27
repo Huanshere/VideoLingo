@@ -11,6 +11,7 @@ for /f %%I in ('powershell -NoProfile -Command "(Get-UICulture).TwoLetterISOLang
 where uv >nul 2>nul
 if not errorlevel 1 goto uv_ready
 if exist "%USERPROFILE%\.local\bin\uv.exe" goto uv_path
+if /I "%~1"=="--check-only" exit /b 1
 if defined ZH (echo 正在为当前用户安装 uv...) else (echo Installing uv for this user...)
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; irm https://astral.sh/uv/install.ps1 | iex"
 if errorlevel 1 goto uv_failed
@@ -25,7 +26,7 @@ if not errorlevel 1 call conda activate videolingo 2>nul
 
 :start
 if /I "%~1"=="--check-only" (
-    uv run --no-project --python 3.12 start.py --check
+    uv run --no-project --python 3.12 --offline --no-python-downloads start.py --check
     exit /b
 )
 if not exist "logs" mkdir "logs"

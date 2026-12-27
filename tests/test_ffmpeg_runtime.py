@@ -20,7 +20,7 @@ def fake_tools(directory):
     directory.mkdir()
     suffix = '.exe' if sys.platform == 'win32' else ''
     for name in ('ffmpeg', 'ffprobe'):
-        (directory / (name + suffix)).touch()
+        (directory / (name + suffix)).write_bytes(b'fixture')
     return directory
 
 
@@ -109,6 +109,15 @@ def test_ffmpeg_is_downloaded_once_per_computer(sources):
     assert ffmpeg_download.download_ffmpeg() == target
     assert len(requested) == 1
     assert (target / f'ffprobe{ffmpeg_download.SUFFIX}').read_text() == 'archive'
+
+
+def test_zero_length_tools_are_replaced(sources):
+    target, requested, _ = sources
+    target.mkdir(parents=True)
+    for name in ffmpeg_download.TOOLS:
+        (target / (name + ffmpeg_download.SUFFIX)).touch()
+    ffmpeg_download.download_ffmpeg()
+    assert requested and ffmpeg_download.has_tools(target)
 
 
 def test_a_stalled_source_is_replaced_by_the_mirror(sources):

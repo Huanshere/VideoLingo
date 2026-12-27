@@ -85,6 +85,12 @@ def test_mirror_mode_never_uses_the_official_source(monkeypatch):
     assert not any(index.startswith((network.PYPI, network.TORCH_INDEX)) for index in downloads)
 
 
+def test_forced_mirror_needs_a_reachable_source(monkeypatch):
+    _network(monkeypatch)
+    with pytest.raises(SystemExit, match='PyPI'):
+        network.choose_sources('mirror', None, '2.8.0')
+
+
 def test_direct_mode_and_a_custom_index_are_not_tested(monkeypatch):
     downloads = _network(monkeypatch, torch=SLOW, Nanjing_University=FAST)
     assert network.choose_sources("direct", "cu128", "2.8.0") == Sources()

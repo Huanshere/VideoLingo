@@ -52,7 +52,7 @@ def ffmpeg_folder() -> Path:
 
 
 def has_tools(folder: Path) -> bool:
-    return all((folder / (tool + SUFFIX)).is_file() for tool in TOOLS)
+    return all(path.is_file() and path.stat().st_size > 0 for path in (folder / (tool + SUFFIX) for tool in TOOLS))
 
 
 def _download(url: str, target: Path) -> None:
