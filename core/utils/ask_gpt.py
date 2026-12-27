@@ -1,4 +1,7 @@
 import copy
+import codecs
+import tempfile
+from pathlib import Path
 import os
 import re
 import json
@@ -20,12 +23,73 @@ from core.utils.decorator import except_handler
 LOCK = Lock()
 GPT_LOG_FOLDER = 'output/gpt_log'
 
-_answers = {}  # path of a log -> (version of the file, {(prompt, resp_type): resp})
+MAX_LOGS = 16
+MAX_ANSWERS = 4096
+_answers = {}  # path -> (file version, first answers, partial index)
+
+
+def _read_log(file):
+    """Restore complete records from an interrupted final append, keeping the original."""
+    path = Path(file)
+    data = path.read_bytes()
+    try:
+        raw = data.decode("utf-8-sig").strip()
+        entries = json.loads(raw) if raw else []
+        if not isinstance(entries, list):
+            raise ValueError(f"Expected a JSON array in {file}")
+        return entries
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raw = codecs.getincrementaldecoder("utf-8-sig")().decode(data, final=False).strip()
+    if not raw.startswith("[") or raw.endswith("]"):
+        raise ValueError(f"Invalid log in {file}")
+    decoder = json.JSONDecoder()
+    entries = []
+    pos = 1
+    while pos < len(raw):
+        pos = json.decoder.WHITESPACE.match(raw, pos).end()
+        try:
+            item, end = decoder.raw_decode(raw, pos)
+        except json.JSONDecodeError:
+            if not raw[pos:].startswith("{") or re.search(r'},\s*{', raw[pos:]):
+                raise ValueError(f"Corrupt log in {file}") from None
+            break
+        if not isinstance(item, dict):
+            raise ValueError(f"Invalid log record in {file}")
+        entries.append(item)
+        pos = json.decoder.WHITESPACE.match(raw, end).end()
+        if pos < len(raw) and raw[pos] != ",":
+            raise ValueError(f"Invalid log separator in {file}")
+        pos += 1
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name + ".", suffix=".bak", delete=False) as backup:
+        backup.write(data)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as repaired:
+        repaired.write(json.dumps(entries, ensure_ascii=False, indent=4).encode())
+    try:
+        os.replace(repaired.name, path)
+    finally:
+        Path(repaired.name).unlink(missing_ok=True)
+    return entries
+
+
+def _index(file):
+    version = _version(file)
+    cached = _answers.pop(file, None)
+    if cached is None or cached[0] != version:
+        entries = _read_log(file) if version else []
+        answers = {}
+        for item in entries[:MAX_ANSWERS]:
+            answers.setdefault((item["prompt"], item["resp_type"]), item["resp"])
+        cached = _version(file), answers, len(entries) > MAX_ANSWERS
+    if len(_answers) >= MAX_LOGS:
+        del _answers[next(iter(_answers))]
+    _answers[file] = cached
+    return cached[1:]
+
 
 def _version(file):
     try:
         stat = os.stat(file)
-        return stat.st_mtime_ns, stat.st_size
+        return stat.st_ino, stat.st_mtime_ns, stat.st_size
     except FileNotFoundError:
         return None
 
@@ -56,26 +120,25 @@ def _save_cache(model, prompt, resp_content, resp_type, resp, message=None, log_
     with LOCK:
         file = os.path.abspath(os.path.join(GPT_LOG_FOLDER, f"{log_title}.json"))
         os.makedirs(os.path.dirname(file), exist_ok=True)
-        version, answers = _answers.get(file, (None, None))
-        known = answers is not None and version == _version(file)
+        answers, partial = _index(file)
         _append_log(file, {"model": model, "prompt": prompt, "resp_content": resp_content, "resp_type": resp_type, "resp": resp, "message": message})
-        if known:
+        if not partial and len(answers) < MAX_ANSWERS:
             answers.setdefault((prompt, resp_type), copy.deepcopy(resp))
-            _answers[file] = (_version(file), answers)
+        else:
+            partial = True
+        _answers[file] = (_version(file), answers, partial)
+
 
 def _load_cache(prompt, resp_type, log_title):
     with LOCK:
         file = os.path.abspath(os.path.join(GPT_LOG_FOLDER, f"{log_title}.json"))
-        version, answers = _answers.get(file, (None, None))
-        if answers is None or version != _version(file):
-            version, answers = _version(file), {}
-            if version:
-                with open(file, 'r', encoding='utf-8-sig') as f:
-                    raw = f.read().strip()
-                    for item in (json.loads(raw) if raw else []):
-                        answers.setdefault((item["prompt"], item["resp_type"]), item["resp"])
-            _answers[file] = (version, answers)
-        return copy.deepcopy(answers.get((prompt, resp_type), False))
+        answers, partial = _index(file)
+        key = (prompt, resp_type)
+        if partial and key not in answers:
+            for item in _read_log(file):
+                if (item["prompt"], item["resp_type"]) == key:
+                    return item["resp"]
+        return copy.deepcopy(answers.get(key, False))
 
 # ------------
 # api key

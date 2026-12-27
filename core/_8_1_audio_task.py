@@ -1,4 +1,5 @@
 import datetime
+from core.utils.dub_speakers import label_cues
 import re
 import pandas as pd
 from rich.console import Console
@@ -114,9 +115,14 @@ def process_srt():
     df = pd.DataFrame(subtitles)
     
     i = 0
+    if load_key("tts_method") == "fish_audio" and (load_key_or("fish_audio.mode", "clone") or "clone") == "clone":
+        label_cues(df)
     MIN_SUB_DUR = load_key("min_subtitle_duration")
     while i < len(df):
         today = datetime.date.today()
+        # Preserve labelled windows. Extending a short reply can capture the next voice.
+        if "reference_clean" in df:
+            break
         if df.loc[i, 'duration'] < MIN_SUB_DUR:
             if i < len(df) - 1 and time_diff_seconds(df.loc[i, 'start_time'],df.loc[i+1, 'start_time'],today) < MIN_SUB_DUR:
                 rprint(f"[bold yellow]Merging subtitles {i+1} and {i+2}[/bold yellow]")
