@@ -108,7 +108,7 @@ def llm_settings():
 
     select_llm_preset()
     config_input(t("API_KEY"), "api.key", placeholder=t("Enter your API key"), type="password")
-    config_input(t("BASE_URL"), "api.base_url", help=t("Openai format, will add /v1/chat/completions automatically"))
+    config_input(t("BASE_URL"), "api.base_url", rerun=True, help=t("Openai format, will add /v1/chat/completions automatically"))
     model_settings()
     if st.button("📡 " + t("Check API"), key="api", width="stretch"):
         with st.spinner(t("Check API") + "..."):

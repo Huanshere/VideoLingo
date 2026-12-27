@@ -121,6 +121,31 @@ def test_preset_works_on_a_config_without_api_settings(monkeypatch, tmp_path):
         "key": "", "base_url": "https://openrouter.ai/api/v1", "model": "openai/gpt-6-luna"}
 
 
+def test_the_selector_follows_a_url_typed_in_the_sidebar(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    from core.utils import config_utils
+
+    config = tmp_path / "config.yaml"
+    config.write_bytes((Path(__file__).resolve().parents[1] / "config.yaml").read_bytes())
+    monkeypatch.setattr(config_utils, "CONFIG_PATH", str(config))
+    config_utils.save_settings({"api.base_url": "https://openrouter.ai/api/v1"})
+
+    def page():
+        from core.st_utils.sidebar_setting import llm_settings
+        llm_settings()
+
+    app = AppTest.from_function(page, default_timeout=60).run()
+    assert app.selectbox(key="llm_provider_preset").value == "OpenRouter"
+    url = next(item for item in app.text_input if item.value == "https://openrouter.ai/api/v1")
+    url.input("http://localhost:11434/v1").run()
+    assert not app.exception
+    assert config_utils.load_key("api.base_url") == "http://localhost:11434/v1"
+    assert app.selectbox(key="llm_provider_preset").value == CUSTOM_PRESET
+
+
 def test_same_service_keeps_its_key():
     settings = {"api.key": "fixture"}
     apply_llm_preset("OpenRouter", settings.__setitem__, "https://openrouter.ai/api/v1/")
