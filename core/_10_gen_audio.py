@@ -7,6 +7,7 @@ import subprocess
 from typing import Tuple
 
 import pandas as pd
+import soundfile as sf
 from rich.console import Console
 from rich.progress import Progress
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -51,6 +52,17 @@ def adjust_audio_speed(input_file: str, output_file: str, speed_factor: float) -
                 rprint(f"[red]❌ Audio speed adjustment failed, max retries reached ({max_retries})[/red]")
                 raise e
 
+def _duration(path):
+    # Some TTS engines return MP3 data in .wav files. Container duration includes padding.
+    try:
+        info = sf.info(path)
+        if 0 < info.frames < 2**40:
+            return info.frames / info.samplerate
+    except (OSError, sf.LibsndfileError):
+        pass
+    return get_audio_duration(path)
+
+
 def process_row(row: pd.Series, tasks_df: pd.DataFrame) -> Tuple[int, float]:
     """Helper function for processing single row data"""
     number = row['number']
@@ -59,7 +71,7 @@ def process_row(row: pd.Series, tasks_df: pd.DataFrame) -> Tuple[int, float]:
     for line_index, line in enumerate(lines):
         temp_file = TEMP_FILE_TEMPLATE.format(f"{number}_{line_index}")
         tts_main(line, temp_file, number, tasks_df)
-        real_dur += get_audio_duration(temp_file)
+        real_dur += _duration(temp_file)
     return number, real_dur
 
 def generate_tts_audio(tasks_df: pd.DataFrame) -> pd.DataFrame:
@@ -138,7 +150,7 @@ def merge_chunks(tasks_df: pd.DataFrame) -> pd.DataFrame:
             key = f"{row.number}_{i}"
             path = OUTPUT_FILE_TEMPLATE.format(key)
             adjust_audio_speed(TEMP_FILE_TEMPLATE.format(key), path, speed)
-            length = frames(get_audio_duration(path))
+            length = frames(_duration(path))
             if length <= 0:
                 raise ValueError(f"Empty rendered audio for cue {key}")
             lengths.append(length)

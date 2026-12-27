@@ -53,3 +53,12 @@ def test_point_at_end_has_a_reference_window(tmp_path, monkeypatch):
     monkeypatch.setattr(tasks, "SRC_SUBS_FOR_AUDIO_FILE", cue)
     monkeypatch.setattr(tasks, "load_key", lambda key: 1)
     assert tasks.process_srt().iloc[0].end_time == "00:00:01.100"
+
+
+def test_disguised_mp3_uses_decoded_duration(tmp_path):
+    from core import _10_gen_audio as audio
+    from pydub import AudioSegment
+    path = tmp_path / "speech.wav"
+    Sine(440, sample_rate=16000).to_audio_segment(duration=501).export(path, format="mp3").close()
+    clip = AudioSegment.from_file(path)
+    assert round(audio._duration(path) * RATE) == int(clip.frame_count())
