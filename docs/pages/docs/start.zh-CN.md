@@ -209,6 +209,14 @@ uv run start.py
 
 Azure MAI 使用快速转写 API；OpenRouter 使用[专用音频转写 API](https://openrouter.ai/docs/guides/overview/multimodal/stt) 和 `microsoft/mai-transcribe-2` 模型。两种方式都请求清理后的文本及词级时间戳。OpenRouter 会将音频拆为约两分钟的片段，以适应处理超时限制。音频会发送到选定的云服务商，可能产生费用。Azure MAI-Transcribe-2 目前为无 SLA 的公开预览；请确认资源区域支持该模型。缓存会区分服务商及 API 版本，但不包含密钥或 Azure 区域。[#618 的贡献者评测](https://github.com/Huanshere/VideoLingo/pull/618)比较的是 MAI 与 WhisperX，尚未比较当前默认的 Qwen3-ASR。
 
+### 大模型用量限制
+
+以下设置只能在 `config.yaml` 中修改：
+
+- `api.max_total_tokens`：当前视频用掉这么多 token 后，任务会报错停止。默认 `0`，表示不限制。已经发出的请求会继续完成，所以最终用量可能略高于上限。已完成的回复有缓存，调高上限后重新运行即可继续。各步骤的用量记录在 `output/gpt_log/usage.json`。如果服务商不返回 token 用量，这个上限不起作用。
+- `api.thinking`：`disabled`（默认）或 `enabled`，只发送给 DeepSeek 官方 API。V4 默认开启思考，会消耗更多 token。
+- `whisper.max_repetition_cycles`：同一个词或不超过 4 个词的短语连续重复达到这个次数时，在调用大模型前停止。默认 `0`，表示关闭，因为笑声或口号也可能连续重复。
+
 <a id="storage"></a>
 ### 文件存放位置
 
@@ -263,3 +271,9 @@ Excel 批处理已由本地 HTTP API 替代，与 Streamlit 共用处理流程�
 8. **spaCy 模型缺失**：VideoLingo 首次用到模型时通常会自动下载。检查网络连接，再重试这一步。
 
 9. **Torch 组件版本不一致**：关闭 VideoLingo 后重新启动即可修复：Windows 双击 `OneKeyStart.bat`，源码安装运行 `uv run start.py`。Intel Mac 使用 Torch/torchaudio 2.2.2、torchvision 0.17.2；其他平台使用 2.8.0、0.23.0。三者需要匹配。Intel Mac 不会自动安装 Demucs。
+
+### OpenRouter 语音预设
+
+如需使用可选的 OpenRouter TTS，请在配音设置中选择 **OpenRouter**，并输入 OpenRouter API 密钥。文本会发送给 OpenRouter，可能产生费用。根据 [OpenRouter TTS 文档](https://openrouter.ai/docs/guides/overview/multimodal/tts)，Gemini TTS 支持 WAV 格式。该预设使用 `google/gemini-2.5-flash-tts` 模型和 `Kore` 音色，通过 `https://openrouter.ai/api/v1/audio/speech` 输出 WAV 音频。可用性和价格由 OpenRouter 决定；本项目尚未对这项集成做过实际联网验证。
+
+手动配置时，请设置 `tts_method: openai_tts`、`openai_tts.provider: openrouter`，并填写 `openai_tts.openrouter_api_key`。OpenRouter 密钥与 `openai_tts.api_key` 分开填写；`base_url`、`model` 和 `voice` 是 OpenLux/自定义服务的旧配置，不会覆盖这个预设。仅支持 Kore 音色。要切回 OpenLux，可在界面中选择它，或设置 `provider: openlux`。如果旧的 `base_url` 里填的是 OpenRouter 地址，程序会拒绝该配置，以免把旧密钥发送给 OpenRouter。

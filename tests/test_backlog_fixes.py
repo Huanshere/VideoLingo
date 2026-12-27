@@ -441,28 +441,22 @@ def test_split_by_mark_handles_text_longer_than_the_tokenizer_limit(tmp_path, mo
 
 
 # ------------------------------------------------------------------
-# _10_gen_audio: dubbing that does not fit is sped up to the limit, then truncated
-# (#436, #453, #351, #536)
+# _10_gen_audio: reserve enough time for complete lines (#436, #453, #351, #536)
 # ------------------------------------------------------------------
 
-def _chunk(real_durs, tol_dur=2.0, tolerance=0.0, gap=0.0):
-    count = len(real_durs)
-    return pd.DataFrame({"real_dur": real_durs, "tol_dur": [tol_dur] * count,
-                         "tolerance": [tolerance] * count, "gap": [gap] * count})
+@pytest.mark.parametrize("duration,slot", [(1., 2.), (2.2, 2.), (5., 2.), (87.6, .2), (1., .1), (1., .05)])
+def test_speed_factor_is_clamped(duration, slot):
+    from core.utils.dub_schedule import frames, schedule
 
-
-@pytest.mark.parametrize("chunk,expected", [
-    (_chunk([1.0, 1.0]), (1.0, True)),                       # fits as it is
-    (_chunk([2.2, 2.2]), (1.128, True)),                     # a little faster
-    (_chunk([5.0, 5.0]), (1.4, False)),                      # used to be 2.564
-    (_chunk([87.6], tol_dur=0.2), (1.4, False)),             # used to be atempo=876
-    (_chunk([1.0], tol_dur=0.1), (1.4, False)),              # used to divide by zero
-    (_chunk([1.0], tol_dur=0.05), (1.4, False)),             # used to be negative
-])
-def test_speed_factor_is_clamped(chunk, expected):
-    from core._10_gen_audio import process_chunk
-
-    assert process_chunk(chunk, accept=1.2, min_speed=1.0, max_speed=1.4) == expected
+    room = frames(slot)
+    size = frames(duration)
+    if size > room * 1.4:
+        with pytest.raises(ValueError, match="cannot fit"):
+            schedule([0], [room], [size], room, 1., 1.2, 1.4)
+    else:
+        (start, speed), = schedule([0], [room], [size], room, 1., 1.2, 1.4)
+        assert 1 <= speed <= 1.4
+        assert start + size / speed <= room
 
 
 def _dub_tasks(monkeypatch, tmp_path, durations, lines):
@@ -492,38 +486,27 @@ def _dub_tasks(monkeypatch, tmp_path, durations, lines):
     return audio, tasks
 
 
-def test_overlong_dubbing_is_truncated_and_logged(monkeypatch, tmp_path):
-    import json
+@pytest.mark.parametrize("durations", [(2.8, 2.1, 2.8), (4.2, 2.8, 1.4)])
+def test_overlong_dubbing_uses_available_intro_instead_of_cutting_tail(monkeypatch, tmp_path, durations):
     from pydub import AudioSegment
 
-    audio, tasks = _dub_tasks(monkeypatch, tmp_path, (2.8, 2.1, 2.8), ["first", "second", "third"])
-
+    audio, tasks = _dub_tasks(monkeypatch, tmp_path, durations, ["first", "second", "third"])
     result = audio.merge_chunks(tasks)
+    times = sum(result.new_sub_times, [])
+    assert 0 <= times[0][0] < 10
+    assert times[-1][1] <= 14.
+    for (start, end), key, duration in zip(times, ["1_0", "2_0", "2_1"], durations):
+        wav = AudioSegment.from_wav(tmp_path / (key + ".wav"))
+        assert wav.rms > 0
+        assert end - start == pytest.approx(len(wav) / 1000, abs=.001)
+        assert end - start >= duration / 1.4 - .001
 
-    # at the 1.4 limit: 2.0s + 1.5s + 2.0s in a 4 second chunk
-    assert result.at[0, "new_sub_times"] == [[10.0, 12.0]]
-    assert result.at[1, "new_sub_times"] == [[12.0, 13.5], [13.5, 14.0]]
-    assert len(AudioSegment.from_wav(tmp_path / "2_1.wav")) == 500
-    assert len(AudioSegment.from_wav(tmp_path / "2_0.wav")) == 1500
-    log = json.loads((tmp_path / "log" / "dub_truncated.json").read_text(encoding="utf-8"))
-    assert log == [{"number": 2, "line": "third", "spoken_seconds": 2.0, "kept_seconds": 0.5, "speed_factor": 1.4}]
 
-
-def test_line_that_starts_after_the_chunk_end_becomes_silence(monkeypatch, tmp_path):
-    import json
-    from pydub import AudioSegment
-
-    audio, tasks = _dub_tasks(monkeypatch, tmp_path, (4.2, 2.8, 1.4), ["first", "second", "third"])
-
-    result = audio.merge_chunks(tasks)
-
-    # 3.0s + 2.0s + 1.0s: the second line is cut to 1s, the third has no room at all
-    assert result.at[0, "new_sub_times"] == [[10.0, 13.0]]
-    assert result.at[1, "new_sub_times"] == [[13.0, 14.0], [14.0, 14.0]]
-    assert len(AudioSegment.from_wav(tmp_path / "2_1.wav")) == 10
-    assert AudioSegment.from_wav(tmp_path / "2_1.wav").rms == 0
-    log = json.loads((tmp_path / "log" / "dub_truncated.json").read_text(encoding="utf-8"))
-    assert [(item["line"], item["kept_seconds"]) for item in log] == [("second", 1.0), ("third", 0.0)]
+def test_impossible_duration_is_reported_before_render(monkeypatch, tmp_path):
+    audio, tasks = _dub_tasks(monkeypatch, tmp_path, (24., 1., 1.), ["first", "second", "third"])
+    with pytest.raises(ValueError, match="cannot fit"):
+        audio.merge_chunks(tasks)
+    assert not list(tmp_path.glob("*.wav"))
 
 
 def test_dubbing_that_fits_leaves_no_truncation_log(monkeypatch, tmp_path):
@@ -538,7 +521,7 @@ def test_dubbing_that_fits_leaves_no_truncation_log(monkeypatch, tmp_path):
     assert not log.exists()
 
 
-def test_abnormal_duration_after_speed_change_is_trimmed(monkeypatch, tmp_path):
+def test_speed_change_keeps_actual_output_for_replanning(monkeypatch, tmp_path):
     from pydub import AudioSegment
     from pydub.generators import Sine
     from core import _10_gen_audio as audio
@@ -554,7 +537,7 @@ def test_abnormal_duration_after_speed_change_is_trimmed(monkeypatch, tmp_path):
 
     audio.adjust_audio_speed(str(source), str(output), 1.25)
 
-    assert len(AudioSegment.from_wav(output)) == 3200
+    assert len(AudioSegment.from_wav(output)) == 4000
 
 
 # ------------------------------------------------------------------
@@ -934,6 +917,7 @@ def _dub_video(monkeypatch, tmp_path, codec, container, has_background=True):
     monkeypatch.setattr(merge, 'find_video_files', lambda: str(source))
     monkeypatch.setattr(merge, '_BACKGROUND_AUDIO_FILE', 'output/background.wav')
     monkeypatch.setattr(merge, 'load_key', {'burn_subtitles': False, 'ffmpeg_gpu': False}.__getitem__)
+    monkeypatch.setattr(merge, 'load_key_or', lambda key, default: default)
     monkeypatch.setattr(merge, 'check_cancel', lambda: None)
     merge.merge_video_audio()
     probe = subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-of', 'json',

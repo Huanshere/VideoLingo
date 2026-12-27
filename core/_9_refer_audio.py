@@ -31,7 +31,7 @@ def extract_refer_audio_main():
     else:
         rprint(Panel(
             "Vocal separation is unavailable; using the original audio for references. "
-            "The dubbed video will not keep the original background sound.",
+            "Original voice volume will also affect the background sound.",
             title="Info", border_style="yellow",
         ))
         reference_audio = _RAW_AUDIO_FILE

@@ -950,7 +950,7 @@ def test_fractional_tts_durations(monkeypatch):
     from core import _10_gen_audio as audio
     monkeypatch.setattr(audio, 'process_row', lambda row, tasks: (row['number'], 4.08))
     monkeypatch.setattr(audio, 'load_key', lambda key: 'edge_tts' if key == 'tts_method' else 2)
-    tasks = pd.DataFrame({'number': range(7)})
+    tasks = pd.DataFrame({'number': range(7), 'lines': [['hello']] * 7})
     result = audio.generate_tts_audio(tasks)
     assert result['real_dur'].tolist() == [4.08] * 7
 
