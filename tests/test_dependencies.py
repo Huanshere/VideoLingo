@@ -423,7 +423,10 @@ def test_whisperx_model_list(monkeypatch):
     assert options[0] == 'large-v3' and {'Systran/faster-whisper-large-v4', 'someone/whisper-hindi-ct2'} <= set(options)
     assert not [name for name in options if 'turbo' in name or models.english_only(name)]
     assert 'small.en' in models.model_options('large-v3', 'en', ['small.en'])
-    assert models.model_options('large-v3-turbo', 'de')[0] == 'large-v3-turbo'  # a configured model stays
+    assert models.model_options('large-v3-turbo', 'de')[0] == 'large-v3'
+    assert 'small.en' not in models.model_options('small.en', 'de')
+    assert models.effective_model('distil-large-v3', 'auto') == 'large-v3'
+    assert models.effective_model('small.en', 'en') == 'small.en'
 
 
 def test_whisperx_sidebar_checks_and_saves_the_model(monkeypatch, tmp_path):

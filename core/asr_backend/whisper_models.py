@@ -47,7 +47,19 @@ def fetch_models(timeout=15):
     return sorted(downloads, key=downloads.get, reverse=True)
 
 
+BELLE = 'Huan69/Belle-whisper-large-v3-zh-punct-fasterwhisper'
+
+
+def effective_model(configured, language):
+    """One selection rule for the sidebar, the loader and the transcription cache."""
+    if language == 'zh':
+        return BELLE
+    name = str(configured or 'large-v3')
+    return name if usable(name, language) else 'large-v3'
+
+
 def model_options(configured, language, found=()):
-    """Built-in names, then what the Hub returned; the configured model always stays selectable."""
+    """Preserve compatible custom identifiers when switching languages."""
+    configured = effective_model(configured, language)
     names = [name for name in dict.fromkeys((*BUILT_IN_MODELS, *found)) if usable(name, language)]
     return names if configured in names else [configured, *names]

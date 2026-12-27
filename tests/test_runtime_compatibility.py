@@ -72,8 +72,12 @@ def test_cache_resolution_offline_first(tmp_path, monkeypatch, mode):
     namespace = functions('core/asr_backend/whisperX_local.py',
                           ['_complete_model_directory', 'resolve_whisper_model'],
                           {'Path': Path, 'rprint': lambda *a: None})
-    complete = tmp_path / ('project/large-v3' if mode == 'direct' else
-                           'project/whisper-new' if mode == 'repo_leaf' else 'snapshot')
+    complete = tmp_path / ('project/large-v3' if mode == 'direct' else 'snapshot')
+    if mode == 'repo_leaf':
+        unrelated = tmp_path / 'project/whisper-new'
+        unrelated.mkdir(parents=True)
+        for name in ('model.bin', 'config.json', 'tokenizer.json'):
+            (unrelated / name).write_bytes(b'other owner')
     complete.mkdir(parents=True)
     for name in ('model.bin', 'config.json', 'tokenizer.json'):
         (complete / name).write_bytes(b'fixture')

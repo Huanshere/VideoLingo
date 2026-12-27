@@ -119,13 +119,13 @@ def _search_models(search_term, **kwargs):
 
 def whisperx_model_settings():
     """Model of the WhisperX backend; the button looks up the current list on Hugging Face."""
-    from core.asr_backend.whisper_models import fetch_models, model_options
+    from core.asr_backend.whisper_models import effective_model, fetch_models, model_options
 
     language = load_key("whisper.language")
     if language == "zh":
         st.caption(t("Chinese always uses the Belle Whisper model."))
         return
-    configured = str(load_key_or("whisper.model", "large-v3") or "large-v3")
+    configured = effective_model(load_key_or("whisper.model", None), language)
     options = model_options(configured, language, st.session_state.get("whisperx_models", ()))
     model = st.selectbox(
         t("WhisperX model"), options=options, index=options.index(configured),
