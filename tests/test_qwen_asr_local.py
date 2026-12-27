@@ -697,6 +697,12 @@ def test_forced_wrong_language_is_caught(pipeline):
     assert calls[0][2] == "English" and all(language is None for *_, language in calls[1:])
 
 
+def test_english_only_model_does_not_advise_auto(monkeypatch):
+    monkeypatch.setattr(qwen, "load_key_or", lambda key, default: qwen.FOURIER_MODEL)
+    message = str(qwen.language_mismatch_error("0.0-60.0s", "English", "Hangul text"))
+    assert "English-only" in message and "'1.7b'" in message and "Use auto" not in message
+
+
 def test_forced_loop_with_matching_probes_retries_normally(pipeline):
     # A real glitch in the selected language: probes agree, the shorter retry is accepted.
     pipeline["language"] = "zh"

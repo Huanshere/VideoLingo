@@ -497,9 +497,12 @@ def probe_mismatch(probes, language):
 
 
 def language_mismatch_error(span, language, reason):
+    # auto cannot help with an English-only model
+    advice = ("Oruk Fourier 2B is English-only: set whisper.qwen_model to '1.7b' or '0.6b'."
+              if model_size() == FOURIER_MODEL else "Use auto, or switch the Qwen3-ASR model size.")
     return ValueError(
         f"Qwen3-ASR output for {span}: the selected recognition language ({language}) may not match the audio "
-        f"({reason}). Use auto, or switch the Qwen3-ASR model size.")
+        f"({reason}). {advice}")
 
 
 def transcribe_window(run, raw, a, b, language, probes=None, offset=0.0, forced=False):
