@@ -855,6 +855,7 @@ def test_dubbing_keeps_the_background_when_demucs_is_off_for_recognition(monkeyp
     separated = []
     (tmp_path / "1.wav").write_bytes(b"existing")
     monkeypatch.setattr(references, "_AUDIO_REFERS_DIR", str(tmp_path))
+    monkeypatch.setattr(references.pd, "read_excel", lambda path: references.pd.DataFrame({"number": [1]}))
     monkeypatch.setattr(references, "find_spec", lambda name: object())
     monkeypatch.setattr(references, "load_key", lambda key: False)
     monkeypatch.setitem(sys.modules, "core.asr_backend.demucs_vl",
