@@ -9,10 +9,12 @@ from core._1_ytdlp import (
     find_media_file,
     find_subtitle_file,
     get_video_info_ytdlp,
+    input_destination,
     needs_cookies,
     write_input_manifest,
 )
 from core._2_import_subtitles import add_input_subtitles, read_cues
+from core.st_utils.config_widgets import config_input
 from core.utils.models import _2_CLEANED_CHUNKS
 from core.utils import *
 from translations.translations import translate as t
@@ -115,6 +117,15 @@ def _inject_file_uploader_i18n():
         unsafe_allow_html=True,
     )
 
+
+def _clear_output():
+    """Start over with an empty output folder."""
+    if os.path.exists(OUTPUT_DIR):
+        shutil.rmtree(OUTPUT_DIR)
+    st.session_state.pop("_processed_upload_id", None)
+    st.session_state.pop("_youtube_metadata_preview", None)
+
+
 def upload_subtitles(label, hint, new_input=False):
     """Subtitles of the user for the input. True when they were added, the page has to run again then."""
     with st.container(key="subtitle_upload"):
@@ -126,8 +137,8 @@ def upload_subtitles(label, hint, new_input=False):
     except ValueError as e:
         st.error(t("These subtitles can not be used: {error}").replace("{error}", str(e)))
         return False
-    if new_input and os.path.exists(OUTPUT_DIR):
-        shutil.rmtree(OUTPUT_DIR)
+    if new_input:
+        _clear_output()
     add_input_subtitles(uploaded_file.name.replace(' ', '_'), uploaded_file.getvalue())
     return True
 
@@ -160,10 +171,7 @@ def download_video_section():
             input_subtitles_section(media_type)
             if st.button(t("Delete and Reselect"), key="delete_video_button"):
                 os.remove(media_file)
-                if os.path.exists(OUTPUT_DIR):
-                    shutil.rmtree(OUTPUT_DIR)
-                st.session_state.pop("_processed_upload_id", None)
-                st.session_state.pop("_youtube_metadata_preview", None)
+                _clear_output()
                 sleep(1)
                 st.rerun()
             return True
@@ -171,9 +179,7 @@ def download_video_section():
             if "No media file found" not in str(e):
                 st.error(t("Media file detection failed: {error}").replace("{error}", str(e)))
                 if st.button(t("Clear output and reselect"), key="clear_output_button"):
-                    if os.path.exists(OUTPUT_DIR):
-                        shutil.rmtree(OUTPUT_DIR)
-                    st.session_state.pop("_processed_upload_id", None)
+                    _clear_output()
                     st.rerun()
                 return False
         except Exception:
@@ -194,14 +200,10 @@ def download_video_section():
             res_display = st.selectbox(t("Resolution"), options=res_options, index=default_idx)
             res = res_dict[res_display]
         with st.expander(t("Youtube Settings")):
-            cookies_path = st.text_input(
-                t("Cookies Path"),
-                value=load_key("youtube.cookies_path") or "",
-                placeholder="cookies.txt",
+            config_input(
+                t("Cookies Path"), "youtube.cookies_path", placeholder="cookies.txt",
                 help=t("Path of a cookies.txt file exported from your browser, for videos that require sign-in"),
             )
-            if cookies_path != (load_key("youtube.cookies_path") or ""):
-                update_key("youtube.cookies_path", cookies_path)
 
         preview = st.session_state.get("_youtube_metadata_preview")
         if preview and preview.get("url") != url:
@@ -257,24 +259,14 @@ def download_video_section():
                 except Exception:
                     st.session_state.pop("_processed_upload_id", None)
 
-            if os.path.exists(OUTPUT_DIR):
-                shutil.rmtree(OUTPUT_DIR)
+            _clear_output()
             os.makedirs(OUTPUT_DIR, exist_ok=True)
-
-            raw_name = uploaded_file.name.replace(' ', '_')
-            name, ext = os.path.splitext(raw_name)
-            clean_name = re.sub(r'[^\w\-_\.]', '', name) + ext.lower()
-                
-            with open(os.path.join(OUTPUT_DIR, clean_name), "wb") as f:
+            media_path, media_type = input_destination(uploaded_file.name)
+            with open(media_path, "wb") as f:
                 f.write(uploaded_file.getbuffer())
-
-            media_path = os.path.join(OUTPUT_DIR, clean_name)
-            media_ext = ext.lower().lstrip(".")
-            media_type = "video" if media_ext in load_key("allowed_video_formats") else "audio"
             write_input_manifest(media_path, media_type)
 
             st.session_state["_processed_upload_id"] = upload_id
-            st.session_state.pop("_youtube_metadata_preview", None)
             st.rerun()
 
         if upload_subtitles(t("Or upload subtitles without a video (SRT)"),

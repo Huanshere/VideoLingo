@@ -3,7 +3,11 @@ import glob
 import json
 import re
 import subprocess
+import time
+from pathlib import Path
+import package_manager
 from core.utils import *
+from rich.markup import escape
 
 OUTPUT_DIR = "output"
 INPUT_MANIFEST = "input_manifest.json"
@@ -18,14 +22,29 @@ def sanitize_filename(filename):
     # Use default name if filename is empty
     return filename if filename else 'video'
 
+def input_destination(filename, save_path='output'):
+    """(path in output/, "video" or "audio") for a media file of the user, clear of our own output names."""
+    stem, ext = os.path.splitext(filename.replace(' ', '_'))
+    name = (re.sub(r'[^\w\-.]', '', stem).strip('.') or 'video') + ext.lower()
+    if name.lower() in GENERATED_AUDIO_NAMES | GENERATED_VIDEO_NAMES:
+        name = 'input_' + name
+    kind = "video" if ext.lower().lstrip('.') in load_key("allowed_video_formats") else "audio"
+    return os.path.join(save_path, name), kind
+
 def update_ytdlp():
+    """Sites change often, so look for a new yt-dlp, but at most once a day."""
+    checked = Path(sys.prefix) / ".yt-dlp-checked"
     try:
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp"])
+        if checked.exists() and time.time() - checked.stat().st_mtime < 24 * 3600:
+            from yt_dlp import YoutubeDL
+            return YoutubeDL
+        package_manager.install(["yt-dlp"], upgrade=True, index=package_manager.load_sources().get("PyPI"))
+        checked.touch()
         if 'yt_dlp' in sys.modules:
             del sys.modules['yt_dlp']
         rprint("[green]yt-dlp updated[/green]")
     except subprocess.CalledProcessError as e:
-        rprint("[yellow]Warning: Failed to update yt-dlp: {e}[/yellow]")
+        rprint(f"[yellow]Warning: Failed to update yt-dlp: {escape(str(e))}[/yellow]")
     from yt_dlp import YoutubeDL
     return YoutubeDL
 

@@ -8,6 +8,7 @@ from rich import print as rprint
 
 from core.asr_backend.audio_preprocess import audio_slice_wav
 from core.utils import check_cancel, load_key, load_key_or, update_key
+from core.utils.openrouter import OPENROUTER_HEADERS
 
 API_VERSION = "2025-10-15"
 MODEL = "MAI-Transcribe-2"
@@ -170,8 +171,11 @@ def transcribe_audio_mai(raw_audio_path, vocal_audio_path, start=None, end=None)
         }
         if language and language != "auto":
             payload["language"] = language
-        request_options = {"headers": {"Authorization": f"Bearer {api_key}"},
-                           "json": payload, "timeout": 75}
+        request_options = {
+            "headers": {"Authorization": f"Bearer {api_key}", **OPENROUTER_HEADERS},
+            "json": payload,
+            "timeout": 75,
+        }
     else:
         url = transcription_url(region)
         request_options = {

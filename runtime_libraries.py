@@ -5,13 +5,20 @@ changes affect this process and its children, never the user's system settings.
 """
 
 import os
-import platform
-import stat
 import subprocess
 import sys
 from pathlib import Path
 
+from ffmpeg_download import SUFFIX, download_ffmpeg, ffmpeg_folder, has_tools
+
 _dll_handles = []
+
+
+def configure_utf8_console():
+    """Print Unicode on Windows, line by line so that the output of child processes keeps its place."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 
 
 def configure_ffmpeg(*, download=False, required=False):
@@ -25,37 +32,10 @@ def configure_ffmpeg(*, download=False, required=False):
         if override:
             directory = Path(override).expanduser().resolve()
         else:
-            machine = platform.machine().lower()
-            if (sys.platform, machine) not in {
-                ("win32", "amd64"), ("win32", "x86_64"),
-                ("darwin", "arm64"), ("darwin", "x86_64"),
-                ("linux", "x86_64"), ("linux", "aarch64"), ("linux", "arm64"),
-            }:
-                raise OSError(f"No managed FFmpeg build for {sys.platform}/{machine}")
-            from static_ffmpeg.run import get_platform_dir, get_or_fetch_platform_executables_else_raise
-            directory = Path(get_platform_dir())
-            if download:
-                # Repair interrupted installs where the marker survived but a tool did not.
-                suffix = ".exe" if sys.platform == "win32" else ""
-                if not all((directory / (name + suffix)).is_file() for name in ("ffmpeg", "ffprobe")):
-                    # Provider binaries can be read/execute-only. Its zip extraction
-                    # cannot overwrite a surviving tool after an interrupted install.
-                    for name in ("installed.crumb", "ffmpeg" + suffix, "ffprobe" + suffix):
-                        path = directory / name
-                        try:
-                            path.unlink(missing_ok=True)
-                        except PermissionError:
-                            if os.name != "nt":
-                                raise
-                            # Windows forbids deleting read-only files, even in a
-                            # writable directory. Preserve other permission bits.
-                            path.chmod(path.stat().st_mode | stat.S_IWUSR)
-                            path.unlink()
-                get_or_fetch_platform_executables_else_raise()
-        suffix = ".exe" if sys.platform == "win32" else ""
-        if not all((directory / (name + suffix)).is_file() for name in ("ffmpeg", "ffprobe")):
+            directory = download_ffmpeg() if download else ffmpeg_folder()
+        if not has_tools(directory):
             raise FileNotFoundError(f"FFmpeg/ffprobe pair missing in {directory}")
-    except (ImportError, OSError) as exc:
+    except OSError as exc:
         if required or download or override:
             raise RuntimeError("FFmpeg runtime is not ready. Run python installer.py to install it automatically. "
                                f"Details: {exc}") from exc
@@ -64,24 +44,23 @@ def configure_ffmpeg(*, download=False, required=False):
     os.environ["PATH"] = os.pathsep.join([str(directory), *(p for p in paths if p != str(directory))])
     # pydub may already have been imported by an embedding application.
     if "pydub" in sys.modules:
-        sys.modules["pydub"].AudioSegment.converter = str(directory / ("ffmpeg" + suffix))
+        sys.modules["pydub"].AudioSegment.converter = str(directory / ("ffmpeg" + SUFFIX))
     return directory
 
 
 def validate_ffmpeg():
     """Check both executables and the codecs/filters the actual pipeline needs."""
     directory = configure_ffmpeg(required=True)
-    suffix = ".exe" if sys.platform == "win32" else ""
 
     def output(tool, *args):
-        return subprocess.run([str(directory / (tool + suffix)), "-hide_banner", *args],
+        return subprocess.run([str(directory / (tool + SUFFIX)), "-hide_banner", *args],
                               check=True, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=30).stdout
 
     version = output("ffmpeg", "-version").splitlines()[0]
     output("ffprobe", "-version")
     for option, needed in (
-        ("-filters", {"subtitles", "scale", "pad", "aresample", "atempo", "loudnorm", "volume", "amix"}),
+        ("-filters", {"subtitles", "ass", "scale", "pad", "aresample", "atempo", "loudnorm", "volume", "amix"}),
         ("-encoders", {"libmp3lame", "aac", "libx264", "pcm_s16le", "pcm_s24le"}),
     ):
         available = {line.split()[1] for line in output("ffmpeg", option).splitlines() if len(line.split()) >= 2}

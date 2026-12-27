@@ -6,6 +6,7 @@ import sys
 
 import pytest
 
+import ffmpeg_download
 import runtime_libraries as runtime
 
 
@@ -19,7 +20,7 @@ def fake_tools(directory):
     directory.mkdir()
     suffix = '.exe' if sys.platform == 'win32' else ''
     for name in ('ffmpeg', 'ffprobe'):
-        (directory / (name + suffix)).touch()
+        (directory / (name + suffix)).write_bytes(b'fixture')
     return directory
 
 
@@ -68,45 +69,96 @@ def test_incomplete_override_is_not_silently_replaced(tmp_path, monkeypatch):
 
 
 def test_offline_check_never_downloads(tmp_path, monkeypatch):
-    from static_ffmpeg import run
     monkeypatch.delenv('VIDEOLINGO_FFMPEG_DIR', raising=False)
-    monkeypatch.setattr(run, 'get_platform_dir', lambda: str(tmp_path))
-    monkeypatch.setattr(run, 'get_or_fetch_platform_executables_else_raise',
-                        lambda: pytest.fail('An import or health check must not download'))
+    monkeypatch.setattr(runtime, 'ffmpeg_folder', lambda: tmp_path)
+    monkeypatch.setattr(runtime, 'download_ffmpeg', lambda: pytest.fail('An import or health check must not download'))
     assert runtime.configure_ffmpeg() is None
     with pytest.raises(RuntimeError, match='installer.py'):
         runtime.configure_ffmpeg(required=True)
 
 
-@pytest.mark.parametrize('surviving_name', ['ffmpeg', 'ffprobe', None])
-@pytest.mark.parametrize('readonly_marker', [False, True])
-def test_setup_repairs_incomplete_download(tmp_path, monkeypatch, surviving_name, readonly_marker):
-    from static_ffmpeg import run
-    directory = tmp_path / 'managed'
-    directory.mkdir()
-    marker = directory / 'installed.crumb'
-    marker.touch()
-    if readonly_marker:
-        marker.chmod(0o444)
-    suffix = '.exe' if sys.platform == 'win32' else ''
-    surviving_tool = directory / (surviving_name + suffix) if surviving_name else None
-    if surviving_tool:
-        surviving_tool.touch()
-        surviving_tool.chmod(0o555)
-    monkeypatch.delenv('VIDEOLINGO_FFMPEG_DIR', raising=False)
-    monkeypatch.setattr(run, 'get_platform_dir', lambda: str(directory))
-    calls = []
-    def fetch():
-        assert not marker.exists()
-        assert not surviving_tool or not surviving_tool.exists()
-        for name in ('ffmpeg', 'ffprobe'):
-            (directory / (name + suffix)).touch()
-        calls.append(True)
-    monkeypatch.setattr(run, 'get_or_fetch_platform_executables_else_raise', fetch)
-    monkeypatch.setenv('PATH', '')
-    assert runtime.configure_ffmpeg(download=True, required=True) == directory
-    assert calls == [True]
+@pytest.fixture
+def sources(tmp_path, monkeypatch):
+    """The two download sources as functions of their working URLs; returns the requested URLs."""
+    import gzip
+    import zipfile
+    target = tmp_path / 'cache' / 'ffmpeg'
+    monkeypatch.setattr(ffmpeg_download, 'ffmpeg_folder', lambda: target)
+    monkeypatch.setattr(ffmpeg_download, 'build', lambda: ('demo', 'demo-x64'))
+    requested, broken = [], set()
 
+    def download(url, path):
+        requested.append(url)
+        if any(url.startswith(host) for host in broken):
+            path.write_bytes(b'half')
+            raise TimeoutError('stalled')
+        if url.endswith('.zip'):
+            with zipfile.ZipFile(path, 'w') as archive:
+                for tool in ffmpeg_download.TOOLS:
+                    archive.writestr(f'demo/{tool}{ffmpeg_download.SUFFIX}', 'archive')
+        else:
+            path.write_bytes(gzip.compress(b'mirror'))
+
+    monkeypatch.setattr(ffmpeg_download, '_download', download)
+    return target, requested, broken
+
+
+def test_ffmpeg_is_downloaded_once_per_computer(sources):
+    target, requested, _ = sources
+    assert ffmpeg_download.download_ffmpeg() == target
+    assert ffmpeg_download.download_ffmpeg() == target
+    assert len(requested) == 1
+    assert (target / f'ffprobe{ffmpeg_download.SUFFIX}').read_text() == 'archive'
+
+
+def test_zero_length_tools_are_replaced(sources):
+    target, requested, _ = sources
+    target.mkdir(parents=True)
+    for name in ffmpeg_download.TOOLS:
+        (target / (name + ffmpeg_download.SUFFIX)).touch()
+    ffmpeg_download.download_ffmpeg()
+    assert requested and ffmpeg_download.has_tools(target)
+
+
+def test_a_stalled_source_is_replaced_by_the_mirror(sources):
+    target, requested, broken = sources
+    broken.add('https://github.com')
+    target.mkdir(parents=True)
+    (target / f'ffmpeg{ffmpeg_download.SUFFIX}').write_text('left from an interrupted setup')
+    ffmpeg_download.download_ffmpeg()
+    assert len(requested) == 3
+    assert {path.name: path.read_text() for path in target.iterdir()} == {
+        tool + ffmpeg_download.SUFFIX: 'mirror' for tool in ffmpeg_download.TOOLS}
+    assert list(target.parent.iterdir()) == [target]  # no temporary files
+
+
+def test_without_any_source_nothing_is_left(sources):
+    target, _, broken = sources
+    broken.add('https://')
+    with pytest.raises(OSError, match='stalled'):
+        ffmpeg_download.download_ffmpeg()
+    assert not target.exists()
+
+
+@pytest.mark.parametrize('chunks,size,error', [
+    ([b'x' * 4_000_000] * 2, 8_000_000, None), ([b'x'] * 3, 3, 'KB/s'), ([b'x' * 4_000_000], 8_000_000, 'incomplete'),
+])
+def test_slow_and_cut_off_downloads_fail(tmp_path, monkeypatch, chunks, size, error):
+    import io
+
+    class Response(io.BytesIO):
+        headers = {'Content-Length': str(size)}
+        def read(self, _): return chunks.pop(0) if chunks else b''
+
+    monkeypatch.setattr(ffmpeg_download.urllib.request, 'urlopen', lambda url, timeout: Response())
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(ffmpeg_download.time, 'monotonic', lambda: next(clock))
+    if error:
+        with pytest.raises(OSError, match=error):
+            ffmpeg_download._download('https://demo', tmp_path / 'file')
+    else:
+        ffmpeg_download._download('https://demo', tmp_path / 'file')
+        assert (tmp_path / 'file').stat().st_size == size
 
 def test_real_tools_work_without_system_ffmpeg(tmp_path):
     """Fresh child process, no system PATH, no network, real pydub/ffprobe/encoding."""

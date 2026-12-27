@@ -50,7 +50,7 @@ def test_download_with_optional_preview(preview_clicked, metadata):
 
     namespace = {
         'st': Streamlit(), 't': lambda text: text, 'find_media_file': no_media,
-        'load_key': lambda key: {'ytb_resolution': '1080', 'youtube.cookies_path': ''}.get(key),
+        'load_key': lambda key: {'ytb_resolution': '1080'}.get(key), 'config_input': lambda *args, **kwargs: '',
         'get_video_info_ytdlp': failed_preview, 'needs_cookies': lambda error: False,
         'download_video_ytdlp': lambda url, **kwargs: downloads.append((url, kwargs)),
         '_render_youtube_metadata': rendered.append,
