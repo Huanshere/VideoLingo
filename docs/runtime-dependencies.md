@@ -11,7 +11,7 @@ without vendored libraries, package-metadata overrides or a CUDA 13 requirement.
 
 ## Installation and updates
 
-`uv run setup_env.py --shared` creates/reuses the shared environment using Python
+`uv run setup_env.py` creates or reuses the project `.venv` (`--shared` uses `~/.venvs/videolingo`) with Python
 3.12. The installer checks for Python 3.12. Recreating an environment with a
 different Python version requires confirmation unless `--yes` is supplied.
 

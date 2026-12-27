@@ -16,7 +16,11 @@ def _snapshot(folder, *names):
 def test_incomplete_downloads_are_recognized(tmp_path):
     assert not models._has_weights(_snapshot(tmp_path / "config", "config.json"))
     assert not models._has_weights(_snapshot(tmp_path / "weights", "model.bin"))
-    assert models._has_weights(_snapshot(tmp_path / "whisper", "config.json", "model.bin"))
+    whisper = _snapshot(tmp_path / "whisper", "config.json", "model.bin")
+    assert models._has_weights(whisper)
+    assert not models._has_files(whisper, ("config.json", "model.bin", "tokenizer.json"))
+    (whisper / "tokenizer.json").write_bytes(b"x")
+    assert models._has_files(whisper, ("config.json", "model.bin", "tokenizer.json"))
     sharded = _snapshot(tmp_path / "sharded", "config.json", "model-1.safetensors")
     (sharded / "model.safetensors.index.json").write_text(
         json.dumps({"weight_map": {"a": "model-1.safetensors", "b": "model-2.safetensors"}}))
@@ -46,7 +50,7 @@ def test_a_configured_endpoint_is_the_only_one(monkeypatch):
 
 
 def test_a_cached_model_needs_no_network(monkeypatch):
-    monkeypatch.setattr(models, "cached_model", lambda repo: "cached")
+    monkeypatch.setattr(models, "cached_model", lambda repo, required=(): "cached")
     monkeypatch.setattr(models, "endpoints", lambda repo: pytest.fail("must not use the network"))
     assert models.fetch_model("Qwen/demo") == "cached"
 
@@ -56,7 +60,7 @@ def test_the_next_source_is_tried_after_a_failure(monkeypatch, working, tried):
     used = []
     monkeypatch.setattr(models, "endpoints", lambda repo: ["a", "b"])
     monkeypatch.setattr(models, "_download", lambda repo, endpoint: used.append(endpoint) or endpoint == working)
-    monkeypatch.setattr(models, "cached_model", lambda repo: "folder" if working in used else None)
+    monkeypatch.setattr(models, "cached_model", lambda repo, required=(): "folder" if working in used else None)
     if working:
         assert models.fetch_model("Qwen/demo") == "folder"
     else:
@@ -82,4 +86,4 @@ def test_stopping_the_task_ends_the_download(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         models._download("Qwen/demo", models.MIRROR)
     assert process.code == -9
-    assert (seen["HF_ENDPOINT"], seen["HF_HUB_DISABLE_XET"]) == (models.MIRROR, "1")
+    assert (seen["HF_ENDPOINT"], seen["HF_HUB_DISABLE_XET"], seen["HF_HUB_ENABLE_HF_TRANSFER"]) == (models.MIRROR, "1", "0")

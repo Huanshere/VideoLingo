@@ -43,7 +43,14 @@ def _has_weights(folder):
                for pattern in ("*.safetensors", "*.bin") for path in folder.glob(pattern))
 
 
-def cached_model(repo_id):
+def _has_files(folder, required):
+    folder = Path(folder)
+    return _has_weights(folder) and all(
+        (folder / name).is_file() and (folder / name).stat().st_size > 0 for name in required
+    )
+
+
+def cached_model(repo_id, required=()):
     """Folder of a completely downloaded model, or None."""
     from huggingface_hub import snapshot_download
     from huggingface_hub.errors import LocalEntryNotFoundError
@@ -51,7 +58,7 @@ def cached_model(repo_id):
         folder = snapshot_download(repo_id, local_files_only=True)
     except LocalEntryNotFoundError:
         return None
-    return folder if _has_weights(folder) else None
+    return folder if _has_files(folder, required) else None
 
 
 def endpoints(repo_id):
@@ -68,6 +75,7 @@ def _download(repo_id, endpoint):
     env = {**os.environ, "HF_ENDPOINT": endpoint}
     if endpoint != OFFICIAL:
         env["HF_HUB_DISABLE_XET"] = "1"  # Xet asks huggingface.co itself for permission
+        env["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
     process = subprocess.Popen([sys.executable, "-c", DOWNLOAD, repo_id], env=env)
     try:
         while process.poll() is None:
@@ -80,15 +88,15 @@ def _download(repo_id, endpoint):
     return process.returncode == 0
 
 
-def fetch_model(repo_id):
+def fetch_model(repo_id, required=()):
     """Folder of the model; downloads it when it is not in the cache yet."""
-    folder = cached_model(repo_id)
+    folder = cached_model(repo_id, required)
     if folder:
         return folder
     for endpoint in endpoints(repo_id):
         rprint(f"[cyan]⬇️ Downloading {repo_id} from {endpoint}. This happens once.[/cyan]")
         if _download(repo_id, endpoint):
-            folder = cached_model(repo_id)
+            folder = cached_model(repo_id, required)
             if folder:
                 return folder
         rprint(f"[yellow]⚠️ {repo_id} could not be downloaded from {endpoint}[/yellow]")

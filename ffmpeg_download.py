@@ -110,8 +110,11 @@ def download_ffmpeg() -> Path:
                     raise OSError("the download does not contain ffmpeg and ffprobe")
                 target.mkdir(exist_ok=True)
                 for tool in TOOLS:
+                    dest = target / (tool + SUFFIX)
+                    if dest.exists():
+                        dest.chmod(0o755)  # Windows refuses os.replace over a read-only survivor
                     (folder / (tool + SUFFIX)).chmod(0o755)
-                    os.replace(folder / (tool + SUFFIX), target / (tool + SUFFIX))
+                    os.replace(folder / (tool + SUFFIX), dest)
                 return target
             except (OSError, zipfile.BadZipFile, EOFError) as error:
                 errors.append(str(error))

@@ -75,7 +75,7 @@ def resolve_whisper_model(model_name, model_dir):
             return snapshot
 
     from faster_whisper.utils import _MODELS
-    snapshot = fetch_model(_MODELS.get(model_name, model_name))
+    snapshot = fetch_model(_MODELS.get(model_name, model_name), required=("config.json", "model.bin", "tokenizer.json"))
     if not _complete_model_directory(snapshot):
         raise RuntimeError('Downloaded Whisper model is incomplete')
     rprint(f'[green]Whisper model files ready: {snapshot}[/green]')
