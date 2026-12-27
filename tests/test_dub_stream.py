@@ -69,3 +69,16 @@ def test_previous_outputs_survive_failure(project, monkeypatch, failure):
         merge.merge_full_audio()
     for path in (merge.DUB_VOCAL_FILE, merge.DUB_SUB_FILE, merge.DUB_SRC_SUB_FILE):
         assert Path(path).read_bytes() == b"old"
+
+
+def test_long_pause_is_written_in_bounded_blocks(tmp_path):
+    class Sink:
+        size = 0
+
+        def write(self, data):
+            assert len(data) <= 32000
+            self.size += len(data)
+
+    sink = Sink()
+    merge._stream(sink, [tone(tmp_path / "last.wav", 500)], [(3600, 3601)])
+    assert sink.size == 3601 * 32000
