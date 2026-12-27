@@ -33,7 +33,7 @@ def test_cuda_index(monkeypatch, cuda, tag):
 
 @pytest.mark.parametrize('output', ['CUDA Version: 13.3', 'CUDA UMD Version: 13.3'])
 def test_driver_cuda_output_formats(monkeypatch, output):
-    monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=output))
+    monkeypatch.setattr(installer, 'nvidia_smi', lambda: output)
     assert installer.detect_cuda_version_from_smi() == (13, 3)
 
 
