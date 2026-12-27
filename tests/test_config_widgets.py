@@ -170,3 +170,35 @@ def test_config_dump_failure_keeps_original(config, monkeypatch):
         config_utils.save_settings({'known': 'new'})
     assert config.read_bytes() == before
     assert list(config.parent.iterdir()) == [config]
+
+
+def test_bind_mounted_config_keeps_inode_and_saves_changes(config, monkeypatch):
+    import errno
+    import os
+
+    inode = config.stat().st_ino
+    assert config_utils.load_key("known") == "old"
+
+    def mounted(source, target):
+        raise OSError(errno.EBUSY, "Device or resource busy")
+
+    monkeypatch.setattr(os, "replace", mounted)
+    config_utils.save_settings({"known": "x"})
+    assert config.stat().st_ino == inode
+    assert config_utils.load_key("known") == "x"
+    assert "# kept" in config.read_text(encoding="utf-8")
+    assert list(config.parent.iterdir()) == [config]
+
+
+def test_other_replace_errors_leave_config_intact(config, monkeypatch):
+    import os
+
+    def denied(source, target):
+        raise PermissionError("denied")
+
+    before = config.read_bytes()
+    monkeypatch.setattr(os, "replace", denied)
+    with pytest.raises(PermissionError):
+        config_utils.save_settings({"known": "new"})
+    assert config.read_bytes() == before
+    assert list(config.parent.iterdir()) == [config]

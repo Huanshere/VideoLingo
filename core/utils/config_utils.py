@@ -1,5 +1,6 @@
 from ruamel.yaml import YAML
 import copy
+import errno
 import os
 from pathlib import Path
 import tempfile
@@ -40,7 +41,26 @@ def _write(data):
         with os.fdopen(fd, 'w', encoding='utf-8') as output:
             yaml.dump(data, output)
         shutil.copymode(target, temporary)
-        os.replace(temporary, target)
+        try:
+            os.replace(temporary, target)
+        except OSError as exc:
+            if exc.errno != errno.EBUSY:
+                raise
+            # Linux cannot replace a Docker single-file bind mount. Keep its inode
+            # and write only after the complete YAML has been serialized.
+            payload = temporary.read_bytes()
+            with target.open("r+b") as mounted:
+                original = mounted.read()
+                mounted.seek(0)
+                try:
+                    mounted.write(payload)
+                    mounted.truncate()
+                    mounted.flush()
+                except OSError:
+                    mounted.seek(0)
+                    mounted.write(original)
+                    mounted.truncate()
+                    raise
         _parsed = (None, None)
     finally:
         temporary.unlink(missing_ok=True)
