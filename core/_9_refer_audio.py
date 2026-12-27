@@ -21,7 +21,9 @@ def extract_audio(audio_data, sr, start_time, end_time, out_file):
     """Simplified audio extraction function"""
     start = time_to_samples(start_time, sr)
     end = time_to_samples(end_time, sr)
-    sf.write(out_file, audio_data[start:end], sr)
+    pending = f"{out_file}.part"  # an interrupted write must not pass for the clip
+    sf.write(pending, audio_data[start:end], sr, format="WAV")
+    os.replace(pending, out_file)
 
 def extract_refer_audio_main():
     if find_spec("demucs") is not None:
@@ -31,19 +33,20 @@ def extract_refer_audio_main():
     else:
         rprint(Panel(
             "Vocal separation is unavailable; using the original audio for references. "
-            "The dubbed video will not keep the original background sound.",
+            "Original voice volume will also affect the background sound.",
             title="Info", border_style="yellow",
         ))
         reference_audio = _RAW_AUDIO_FILE
-    if os.path.exists(os.path.join(_AUDIO_REFERS_DIR, '1.wav')):
+    # An interrupted extraction leaves the later lines without their speaker, so look for every file
+    df = pd.read_excel(_8_1_AUDIO_TASK)
+    df = df[[not os.path.exists(os.path.join(_AUDIO_REFERS_DIR, f"{number}.wav")) for number in df['number']]]
+    if df.empty:
         rprint(Panel("Reference audio already exists, skipping extraction", title="Info", border_style="blue"))
         return
 
     # Create output directory
     os.makedirs(_AUDIO_REFERS_DIR, exist_ok=True)
     
-    # Read task file and audio data
-    df = pd.read_excel(_8_1_AUDIO_TASK)
     data, sr = sf.read(reference_audio)
     
     with Progress(

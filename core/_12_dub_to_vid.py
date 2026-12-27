@@ -2,6 +2,7 @@ import os
 import subprocess
 import json
 import math
+import tempfile
 
 import cv2
 from rich.console import Console
@@ -46,8 +47,21 @@ def merge_video_audio():
         rprint("[bold green]🎵 Audio-only input: skipping dubbing video merge. Dubbed audio is in the `output` directory.[/bold green]")
         return
 
+    # FFmpeg may truncate its destination before failing. Publish only a complete export.
+    with tempfile.TemporaryDirectory(dir=os.path.dirname(DUB_VIDEO)) as folder:
+        pending = os.path.join(folder, "dub.mp4")
+        _render_video(pending)
+        check_cancel()
+        os.replace(pending, DUB_VIDEO)
+    rprint(f"[bold green]Video and audio successfully merged into {DUB_VIDEO}[/bold green]")
+
+
+def _render_video(destination):
     VIDEO_FILE = find_video_files()
     background_file = _BACKGROUND_AUDIO_FILE
+    original_volume = int(load_key_or("dub_original_volume", 0))
+    if not 0 <= original_volume <= 100:
+        raise ValueError("dub_original_volume must be between 0 and 100")
     
     burn_subtitles = load_key("burn_subtitles")
 
@@ -79,21 +93,36 @@ def merge_video_audio():
     else:
         rprint("[bold yellow]Subtitles are not burned in: the dubbed audio is merged into the original video.[/bold yellow]")
     audio_filter = None
+    audio = '1:a'
     if has_background:
-        audio_filter = '[1:a][2:a]amix=inputs=2:duration=first:dropout_transition=3[a]'
-    else:
+        audio_filter = '[1:a][2:a]amix=inputs=2:duration=longest:dropout_transition=3[a]'
+        audio = '[a]'
+    elif not original_volume:
         rprint('[yellow]Original background audio is unavailable; exporting the dubbed voice alone.[/yellow]')
+
+    if original_volume:
+        # With Demucs the background is already in the mix. Only add the vocal stem.
+        original = _VOCAL_AUDIO_FILE if has_background else _RAW_AUDIO_FILE
+        if not os.path.isfile(original):
+            raise FileNotFoundError(f"Missing original audio for dubbing: {original}")
+        cmd.extend(['-i', original])
+        base = f'{audio_filter};[a]' if has_background else '[1:a]'
+        track = 3 if has_background else 2
+        # The last dubbed line can end before the original soundtrack.
+        audio_filter = (f'{base}[{track}:a]amix=inputs=2:weights=1 {original_volume / 100}:'
+                        'duration=longest:normalize=0,alimiter=limit=0.95:level=0:latency=1[mix]')
+        audio = '[mix]'
 
     def with_filters(video_filter):
         filters = [graph for graph in (video_filter, audio_filter) if graph]
         full = cmd + (['-filter_complex', ';'.join(filters)] if filters else [])
-        return full + ['-map', '[v]' if burn_subtitles else '0:v:0', '-map', '[a]' if has_background else '1:a']
+        return full + ['-map', '[v]' if burn_subtitles else '0:v:0', '-map', audio]
 
     encoder = []
     if load_key("ffmpeg_gpu"):
         rprint("[bold green]Using GPU acceleration...[/bold green]")
         encoder = ['-c:v', 'h264_nvenc']
-    audio_output = ['-c:a', 'aac', '-b:a', '192k', DUB_VIDEO]
+    audio_output = ['-c:a', 'aac', '-b:a', '192k', destination]
 
     if burn_subtitles:
         for attempt, video_filter in enumerate(video_filters):
@@ -113,7 +142,6 @@ def merge_video_audio():
         except subprocess.CalledProcessError:
             rprint("[yellow]The video stream cannot be copied into MP4, encoding it again...[/yellow]")
             subprocess.run(cmd + encoder + audio_output, check=True)
-    rprint(f"[bold green]Video and audio successfully merged into {DUB_VIDEO}[/bold green]")
 
 if __name__ == '__main__':
     merge_video_audio()

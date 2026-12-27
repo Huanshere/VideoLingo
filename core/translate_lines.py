@@ -18,6 +18,8 @@ def valid_translate_result(result: dict, required_keys: list, required_sub_keys:
             return {"status": "error", "message": f"Item {key} is not an object"}
         if not all(sub_key in result[key] for sub_key in required_sub_keys):
             return {"status": "error", "message": f"Missing required sub-key(s) in item {key}: {', '.join(set(required_sub_keys) - set(result[key].keys()))}"}
+        if not all(isinstance(result[key][sub_key], str) for sub_key in required_sub_keys):
+            return {"status": "error", "message": f"Item {key} has a translation that is not text"}
 
     return {"status": "success", "message": "Translation completed"}
 
@@ -47,7 +49,8 @@ def translate_lines(lines, previous_content_prompt, after_cotent_prompt, things_
     prompt1 = get_prompt_faithfulness(lines, shared_prompt)
     faith_result = retry_translation(prompt1, len(lines.split('\n')), 'faithfulness')
 
-    for i in faith_result:
+    for i, line in zip(faith_result, lines.split('\n')):
+        faith_result[i]["origin"] = line  # the model may leave it out or change it
         faith_result[i]["direct"] = faith_result[i]["direct"].replace('\n', ' ')
 
     # If reflect_translate is False or not set, use faithful translation directly

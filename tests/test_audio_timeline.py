@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def extraction_functions(directory, encoder):
     # Exercise the real extraction functions without importing ASR/ML dependencies.
     tree = ast.parse((ROOT / 'core/asr_backend/audio_preprocess.py').read_text(encoding='utf-8'))
-    names = {'convert_video_to_audio', 'prepare_audio_for_asr', '_raw_audio_command', 'raw_audio_settings'}
+    names = {'convert_video_to_audio', 'prepare_audio_for_asr', '_extract_raw_audio', '_raw_audio_command', 'raw_audio_settings'}
     tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
     namespace = {
         'os': os, 'subprocess': subprocess, 'rprint': lambda *args: None,
@@ -33,11 +33,29 @@ def extraction_functions(directory, encoder):
 def test_all_extraction_paths_preserve_timeline(tmp_path, monkeypatch, function, encoder):
     namespace = extraction_functions(tmp_path, encoder)
     commands = []
-    monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: commands.append(command))
+    monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: commands.append(command) or Path(command[-1]).touch())
     namespace[function]('synthetic.nut')
     command = commands[0]
     assert command[command.index('-af') + 1] == 'aresample=async=1:first_pts=0'
     assert command[command.index('-c:a') + 1] == ('libmp3lame' if encoder else 'pcm_s16le')
+
+
+@pytest.mark.parametrize('function', ['convert_video_to_audio', 'prepare_audio_for_asr'])
+def test_interrupted_extraction_is_repeated(tmp_path, monkeypatch, function):
+    namespace = extraction_functions(tmp_path, True)
+
+    def interrupted(command, **kwargs):
+        Path(command[-1]).write_bytes(b'the first half')
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess, 'run', interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        namespace[function]('synthetic.nut')
+    assert not list(tmp_path.iterdir())
+    monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: Path(command[-1]).write_bytes(b'all of it'))
+    namespace[function]('synthetic.nut')
+    assert [path.name for path in tmp_path.iterdir()] == ['raw.mp3']
+    assert (tmp_path / 'raw.mp3').read_bytes() == b'all of it'
 
 
 def test_existing_audio_is_not_overwritten(tmp_path, monkeypatch):

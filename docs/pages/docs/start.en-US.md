@@ -28,6 +28,7 @@ VideoLingo provides multiple TTS integration methods. Here's a comparison (skip 
 | 🎙️ OpenAI TTS | [OpenLux](https://www.openlux.ai/register?aff=wKYu) | Realistic emotions | Chinese sounds foreign | 😕 | 🤩 |
 | 🎙️ Fish Audio | [Fish Audio](https://fish.audio) | Clones the voice of the video, or uses any voice of fish.audio | Paid API | 🤩 | 😃 |
 | 🎙️ SiliconFlow FishTTS | [SiliconFlow](https://cloud.siliconflow.cn/i/ttKDEsxE) | Voice Clone | Unstable cloning effect | 😃 | 😃 |
+| 🗣️ ModelBest VoxCPM | ModelBest | Multilingual, transcript-guided voice cloning | Requires a paid cloud API | 🤩 | 🤩 |
 | Edge TTS | Online service | No separate API key in this adapter | Requires network access | — | — |
 | 🗣️ GPT-SoVITS | Local | Best voice cloning | Only supports Chinese/English, requires local inference, complex setup | 🏆 | 🚫 |
 
@@ -35,6 +36,7 @@ VideoLingo provides multiple TTS integration methods. Here's a comparison (skip 
 - For OpenAI TTS, use [OpenLux](https://www.openlux.ai/register?aff=wKYu) with the same key as for the LLM. Another service with the speech endpoint of OpenAI works with `openai_tts.base_url` and `openai_tts.model` in `config.yaml`;
 - For Fish Audio, get the key at [fish.audio](https://fish.audio/app/api-keys/). The API is billed by usage and needs credit in the account; cloning costs nothing extra;
 - For F5-TTS, use [302AI](https://gpt302.saaslink.net/C2oHR9). It clones the voice of the video;
+- For ModelBest VoxCPM, set an API key in the sidebar. The model ID defaults to the verified `VoxCPM2` and remains editable for other models with the `speech_synthesis` capability. ModelBest does not currently expose a VoxCPM voice catalog, so the adapter uses the required `default` protocol value. Choose **Default Voice** for text-only synthesis, **Voice Clone** to send `ref_audio`, or **High-fidelity Clone** to additionally send `prompt_audio` and `prompt_text`. Clone modes let you upload one reference clip in the sidebar and use it for the whole video; High-fidelity Clone also reveals a field for the exact transcript of that clip. Without an upload, VideoLingo prefers the current clean clip. If it is unavailable, only a clean clip labelled with the same speaker can replace it. High-fidelity mode uses the chosen clip's own transcript. With no suitable reference, only that line uses the default voice.
 > For a custom TTS adapter, edit `core/tts_backend/custom_tts.py`.
 
 <details>
@@ -215,6 +217,14 @@ Choose **ASR Runtime → FonadaLabs Kapture 3.1**, enter your FonadaLabs API key
 Kapture 3.1 returns text without word timestamps. VideoLingo cuts the audio at pauses into phrases (Silero VAD, usually 2.5–14 s) and uses the measured edges of each phrase as subtitle times. Nothing is interpolated inside a phrase, so subtitle lines that fall inside one phrase are shown together as one cue.
 
 Up to 100 phrases go into one request, each in its own 24 s slot padded with silence. **FonadaLabs bills the padded audio, which is several times longer than the speech itself.** Finished phrases are kept in `.cache/asr/fonada`, so a run that stops (for example when credits run out) resumes without sending them again.
+
+### LLM usage limits
+
+These settings are only in `config.yaml`:
+
+- `api.max_total_tokens`: stops the task with an error once the current video has used this many tokens. `0` (default) means unlimited. Requests already running still finish, so the total can end slightly above the limit. Finished replies are cached: raise the limit and run again to continue. Usage per step is in `output/gpt_log/usage.json`. The limit has no effect if the provider does not report token usage.
+- `api.thinking`: `disabled` (default) or `enabled`, sent only to the official DeepSeek API, where V4 thinks by default and uses more tokens.
+- `whisper.max_repetition_cycles`: stops before the LLM steps when a word or phrase of up to 4 words repeats this many times in a row. `0` (default) turns it off, because laughter or chants can also repeat.
 
 <a id="storage"></a>
 ### Where files are stored
