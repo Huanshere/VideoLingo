@@ -32,11 +32,12 @@ def test_nothing_is_requested_for_the_next_line_after_a_stop(monkeypatch, tmp_pa
 
     def speak(text, save_as):
         spoken.append(text)
+        from pydub import AudioSegment
+        AudioSegment.silent(duration=500).export(save_as, format="wav")
         runner.stop()
 
     monkeypatch.setattr(tts_main, "load_key", lambda key: "custom_tts")
     monkeypatch.setattr(tts_main, "custom_tts", speak)
-    monkeypatch.setattr(tts_main, "get_audio_duration", lambda path: 1)
     runner.start([("Dub", lambda: [tts_main.tts_main(text, str(tmp_path / f"{text}.wav"), 1, None)
                                    for text in ("first", "second")])])
     runner._thread.join(5)

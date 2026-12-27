@@ -61,10 +61,12 @@ def test_interrupted_extraction_is_repeated(tmp_path, monkeypatch, function):
 def test_existing_audio_is_not_overwritten(tmp_path, monkeypatch):
     namespace = extraction_functions(tmp_path, False)
     raw = tmp_path / 'raw.mp3'
-    raw.write_bytes(b'existing audio')
+    import soundfile as sf
+    sf.write(raw, [0.25] * 1600, 16000, format='WAV')
+    original = raw.read_bytes()
     monkeypatch.setattr(subprocess, 'run', lambda *a, **k: pytest.fail('Existing audio must be retained'))
     namespace['convert_video_to_audio']('synthetic.nut')
-    assert raw.read_bytes() == b'existing audio'
+    assert raw.read_bytes() == original
 
 
 @pytest.mark.parametrize('shift', [0, -0.2, 0.2], ids=['continuous', 'overlaps', 'gaps'])
