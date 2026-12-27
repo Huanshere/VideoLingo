@@ -244,7 +244,9 @@ def test_a_stopped_burn_leaves_no_folder_behind(workspace, monkeypatch):
         interrupted = False
         def __init__(self, command):
             hold = "import sys, time; f = open(sys.argv[1], 'wb'); print(flush=True); time.sleep(60)"
-            super().__init__([sys.executable, "-c", hold, command[-1]], stdout=subprocess.PIPE)
+            # python.exe of a Windows venv only starts the real one, which outlives it for a moment
+            python = getattr(sys, "_base_executable", None) or sys.executable
+            super().__init__([python, "-c", hold, command[-1]], stdout=subprocess.PIPE)
             self.stdout.readline()
         def wait(self, timeout=None):
             if not self.interrupted:
