@@ -3,6 +3,15 @@ import glob
 from core._1_ytdlp import find_media_file
 import shutil
 
+def new_history_folder(history_dir, name):
+    """A folder of its own for every archive: another video of the same name, or the same one in another language."""
+    folder, number = os.path.join(history_dir, name), 1
+    while os.path.exists(folder):
+        number += 1
+        folder = os.path.join(history_dir, f"{name} ({number})")
+    os.makedirs(folder)
+    return folder
+
 def cleanup(history_dir="history"):
     # Get input media file name
     media_file, _ = find_media_file()
@@ -11,7 +20,7 @@ def cleanup(history_dir="history"):
     
     # Create required folders
     os.makedirs(history_dir, exist_ok=True)
-    video_history_dir = os.path.join(history_dir, video_name)
+    video_history_dir = new_history_folder(history_dir, video_name)
     log_dir = os.path.join(video_history_dir, "log")
     gpt_log_dir = os.path.join(video_history_dir, "gpt_log")
     os.makedirs(log_dir, exist_ok=True)
@@ -32,12 +41,11 @@ def cleanup(history_dir="history"):
         move_file(file, gpt_log_dir)
 
     # Delete empty output directories
-    try:
-        os.rmdir("output/log")
-        os.rmdir("output/gpt_log")
-        os.rmdir("output")
-    except OSError:
-        pass  # Ignore errors when deleting directories
+    for folder in ("output/log", "output/gpt_log", "output"):
+        try:
+            os.rmdir(folder)
+        except OSError:
+            pass  # missing or not empty; the others still have to go
 
 def move_file(src, dst):
     try:

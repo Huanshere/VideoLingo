@@ -273,6 +273,13 @@ def audio_processing_section():
             st.warning(t("{n} dubbed line(s) did not fit their time and were cut at the end. They are listed in `output/log/dub_truncated.json`.").replace("{n}", str(len(truncated))))
         if os.path.exists(DUB_VIDEO):
             st.video(DUB_VIDEO)
+        if os.path.isfile(DUB_AUDIO) and st.button(
+            t("Remix and export video"), key="remix_video",
+            help=t("Apply the current volume and replace the video without generating speech again."),
+        ):
+            from core._12_dub_to_vid import merge_video_audio
+            runner.start([("Merge final audio into video", merge_video_audio)])
+            st.rerun()
         if st.button(t("Delete dubbing files"), key="delete_dubbing_files"):
             delete_dubbing_files()
             st.rerun()

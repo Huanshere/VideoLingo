@@ -29,7 +29,7 @@ def extraction(directory, config, encoder=True, real_encoder_probe=False):
         '_AUDIO_DIR': str(directory), '_RAW_AUDIO_FILE': str(directory / 'raw.mp3'),
         'load_key_or': lambda key, default: config.get(key, default),
     }
-    names = {'raw_audio_settings', '_raw_audio_command', 'convert_video_to_audio', 'prepare_audio_for_asr'}
+    names = {'raw_audio_settings', '_raw_audio_command', '_extract_raw_audio', 'convert_video_to_audio', 'prepare_audio_for_asr'}
     if real_encoder_probe:
         names.add('_ffmpeg_has_encoder')
     else:
@@ -49,8 +49,9 @@ def extraction(directory, config, encoder=True, real_encoder_probe=False):
 def test_raw_extraction_uses_v2_quality_by_default(tmp_path, monkeypatch, encoder, config, rate, bitrate):
     namespace = extraction(tmp_path, config, encoder)
     commands = []
-    monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: commands.append(command))
+    monkeypatch.setattr(subprocess, 'run', lambda command, **kwargs: commands.append(command) or Path(command[-1]).touch())
     namespace['convert_video_to_audio']('video.mp4')
+    (tmp_path / 'raw.mp3').unlink()
     namespace['prepare_audio_for_asr']('upload.wav')
     assert len(commands) == 2
     for command in commands:

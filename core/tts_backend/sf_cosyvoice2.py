@@ -36,7 +36,7 @@ def cosyvoice_tts_for_videolingo(text, save_as, number, task_df):
     
     # 如果参考音频不存在，使用第一个音频作为备选
     if not ref_audio_path.exists():
-        ref_audio_path = current_dir / "output/audio/refers/1.wav"
+        ref_audio_path = current_dir / f"output/audio/refers/{task_df['number'].iloc[0]}.wav"
         if not ref_audio_path.exists():
             try:
                 from core._9_refer_audio import extract_refer_audio_main
@@ -45,6 +45,7 @@ def cosyvoice_tts_for_videolingo(text, save_as, number, task_df):
             except Exception as e:
                 print(f"提取参考音频失败: {str(e)}")
                 raise
+        prompt_text = task_df['origin'].iloc[0]
 
     reference_base64, prompt_text = prepare_reference(ref_audio_path, prompt_text)
     client = OpenAI(api_key=API_KEY, base_url="https://api.siliconflow.cn/v1")

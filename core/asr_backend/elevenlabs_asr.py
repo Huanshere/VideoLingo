@@ -77,10 +77,11 @@ def transcribe_audio_elevenlabs(raw_audio_path, vocal_audio_path, start = None, 
         base_url = "https://api.elevenlabs.io/v1/speech-to-text"
         headers = {"xi-api-key": api_key}
         
+        language = load_key("whisper.language")
         data = {
             "model_id": "scribe_v1",
             "timestamps_granularity": "word",
-            "language_code": load_key("whisper.language"),
+            "language_code": None if language == "auto" else language,  # left out, the service detects it
             "diarize": True,
             "num_speakers": None,
             "tag_audio_events": False
@@ -89,9 +90,11 @@ def transcribe_audio_elevenlabs(raw_audio_path, vocal_audio_path, start = None, 
         with open(temp_filepath, 'rb') as audio_file:
             files = {"file": (os.path.basename(temp_filepath), audio_file, 'audio/wav')}
             start_time = time.time()
-            response = requests.post(base_url, headers=headers, data=data, files=files)
+            response = requests.post(base_url, headers=headers, data=data, files=files, timeout=600)
             
         rprint(f"[yellow]API request sent, status code: {response.status_code}[/yellow]")
+        if not response.ok:
+            raise RuntimeError(f"ElevenLabs request failed: HTTP {response.status_code} {response.text[:300]}")
         result = response.json()
 
         # save detected language

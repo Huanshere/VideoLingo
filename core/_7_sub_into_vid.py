@@ -1,4 +1,4 @@
-import os, subprocess, time
+import os, subprocess, tempfile, time
 from core._1_ytdlp import find_video_files
 import cv2
 import numpy as np
@@ -23,8 +23,17 @@ def merge_subtitles_to_video():
         rprint("[bold green]🎵 Audio-only input: skipping video merge. Subtitle files are ready in the `output` directory.[/bold green]")
         return
 
+    # Publish only a complete video, as in _12_dub_to_vid.py: a partial one would pass for the result.
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=OUTPUT_DIR) as folder:
+        pending = os.path.join(folder, "sub.mp4")
+        _render_video(pending)
+        check_cancel()
+        os.replace(pending, OUTPUT_VIDEO)
+
+
+def _render_video(destination):
     video_file = find_video_files()
-    os.makedirs(os.path.dirname(OUTPUT_VIDEO), exist_ok=True)
 
     # Check resolution
     if not load_key("burn_subtitles"):
@@ -33,7 +42,9 @@ def merge_subtitles_to_video():
         # Create a black frame
         frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
         fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-        out = cv2.VideoWriter(OUTPUT_VIDEO, fourcc, 1, (1920, 1080))
+        out = cv2.VideoWriter(destination, fourcc, 1, (1920, 1080))
+        if not out.isOpened():
+            raise RuntimeError("The placeholder video could not be written")
         out.write(frame)
         out.release()
 
@@ -41,8 +52,7 @@ def merge_subtitles_to_video():
         return
 
     if not os.path.exists(SRC_SRT) or not os.path.exists(TRANS_SRT):
-        rprint("Subtitle files not found in the 'output' directory.")
-        exit(1)
+        raise FileNotFoundError(f"Subtitle files not found: {SRC_SRT}, {TRANS_SRT}")
 
     video = cv2.VideoCapture(video_file)
     TARGET_WIDTH = int(video.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -66,7 +76,7 @@ def merge_subtitles_to_video():
         ]
         if ffmpeg_gpu:
             ffmpeg_cmd.extend(['-c:v', 'h264_nvenc'])
-        ffmpeg_cmd.extend(['-y', OUTPUT_VIDEO])
+        ffmpeg_cmd.extend(['-y', destination])
 
         rprint("🎬 Start merging subtitles to video...")
         start_time = time.time()
@@ -89,6 +99,7 @@ def merge_subtitles_to_video():
             rprint(f"\n❌ Error occurred: {e}")
             if process.poll() is None:
                 process.kill()
+                process.wait()  # Windows cannot delete the partial video while ffmpeg has it open
             raise
 
 if __name__ == "__main__":
