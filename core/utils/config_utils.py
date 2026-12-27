@@ -1,4 +1,10 @@
 from ruamel.yaml import YAML
+import copy
+import errno
+import os
+from pathlib import Path
+import tempfile
+import shutil
 import threading
 import unicodedata
 
@@ -7,24 +13,74 @@ lock = threading.Lock()
 
 yaml = YAML()
 yaml.preserve_quotes = True
+_parsed = (None, None)  # (version of the file, its content)
 
 # -----------------------
 # load & update config
 # -----------------------
 
+def _read():
+    with open(CONFIG_PATH, 'r', encoding='utf-8') as file:
+        return yaml.load(file)
+
+def _read_cached():
+    """The parsed file, parsed again only after it changed. One page load asks for dozens of keys."""
+    global _parsed
+    stat = os.stat(CONFIG_PATH)
+    version = (os.path.abspath(CONFIG_PATH), stat.st_mtime_ns, stat.st_size)
+    if _parsed[0] != version:
+        _parsed = (version, _read())
+    return _parsed[1]
+
+def _write(data):
+    global _parsed
+    target = Path(CONFIG_PATH).resolve()
+    fd, name = tempfile.mkstemp(dir=target.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as output:
+            yaml.dump(data, output)
+        shutil.copymode(target, temporary)
+        try:
+            os.replace(temporary, target)
+        except OSError as exc:
+            if exc.errno != errno.EBUSY:
+                raise
+            # Linux cannot replace a Docker single-file bind mount. Keep its inode
+            # and write only after the complete YAML has been serialized.
+            payload = temporary.read_bytes()
+            with target.open("r+b") as mounted:
+                original = mounted.read()
+                mounted.seek(0)
+                try:
+                    mounted.write(payload)
+                    mounted.truncate()
+                    mounted.flush()
+                except OSError:
+                    mounted.seek(0)
+                    mounted.write(original)
+                    mounted.truncate()
+                    raise
+        _parsed = (None, None)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+def _set(section, path, value):
+    section[path.split('.')[-1]] = value
+    # Keep manual source-language changes atomic for UI and CLI callers.
+    if path == "whisper.language" and value != "auto":
+        section["detected_language"] = value
+
 def load_key(key):
     with lock:
-        with open(CONFIG_PATH, 'r', encoding='utf-8') as file:
-            data = yaml.load(file)
-
-    keys = key.split('.')
-    value = data
-    for k in keys:
-        if isinstance(value, dict) and k in value:
-            value = value[k]
-        else:
-            raise KeyError(f"Key '{k}' not found in configuration")
-    return value
+        value = _read_cached()
+        for k in key.split('.'):
+            if isinstance(value, dict) and k in value:
+                value = value[k]
+            else:
+                raise KeyError(f"Key '{k}' not found in configuration")
+        # Callers may change what they get; the cached file must not follow.
+        return copy.deepcopy(value) if isinstance(value, (dict, list)) else value
 
 def load_key_or(key, default):
     """Read an optional key; config.yaml files written before the key existed keep working."""
@@ -36,9 +92,7 @@ def load_key_or(key, default):
 def update_key(key, new_value, add_missing=False):
     """Set an existing key; add_missing=True also creates a new leaf (settings added after the user's config.yaml)."""
     with lock:
-        with open(CONFIG_PATH, 'r', encoding='utf-8') as file:
-            data = yaml.load(file)
-
+        data = _read()
         keys = key.split('.')
         current = data
         for k in keys[:-1]:
@@ -48,16 +102,25 @@ def update_key(key, new_value, add_missing=False):
                 return False
 
         if isinstance(current, dict) and (keys[-1] in current or add_missing):
-            current[keys[-1]] = new_value
-            # Keep manual source-language changes atomic for UI and CLI callers.
-            if key == "whisper.language" and new_value != "auto":
-                current["detected_language"] = new_value
-            with open(CONFIG_PATH, 'w', encoding='utf-8') as file:
-                yaml.dump(data, file)
+            _set(current, key, new_value)
+            _write(data)
             return True
         else:
             raise KeyError(f"Key '{keys[-1]}' not found in configuration")
-        
+
+def save_settings(values):
+    """Write {"section.key": value} together; sections that an older config.yaml does not have are created."""
+    with lock:
+        data = _read() or {}
+        for path, value in values.items():
+            section = data
+            for name in path.split('.')[:-1]:
+                if not isinstance(section.get(name), dict):
+                    section[name] = {}
+                section = section[name]
+            _set(section, path, value)
+        _write(data)
+
 # basic utils
 def get_source_language():
     whisper = load_key("whisper")

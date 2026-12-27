@@ -67,9 +67,7 @@ def select_llm_preset():
     widget = "llm_provider_preset"
 
     def apply():
-        if apply_llm_preset(st.session_state[widget], update_key, load_key("api.base_url")):
-            st.session_state.pop("_model_list", None)
-            st.session_state.pop("model_searchbox", None)
+        apply_llm_preset(st.session_state[widget], update_key, load_key("api.base_url"))
 
     # A preset is applied only when it is picked. If the URL was edited by hand since,
     # the selector follows the URL instead of writing the old preset back.

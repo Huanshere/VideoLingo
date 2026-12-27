@@ -176,9 +176,10 @@ def test_configured_defaults_are_used(monkeypatch, platform_env):
 
 def test_model_source_prefers_complete_local_copy(monkeypatch, tmp_path):
     monkeypatch.setattr(qwen, "load_key", lambda key: str(tmp_path))
-    assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == "Qwen/Qwen3-ASR-1.7B"
+    monkeypatch.setattr(qwen, "fetch_model", lambda repo_id: "cache:" + repo_id)
+    assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == "cache:Qwen/Qwen3-ASR-1.7B"
     (tmp_path / "Qwen3-ASR-1.7B").mkdir()
-    assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == "Qwen/Qwen3-ASR-1.7B"
+    assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == "cache:Qwen/Qwen3-ASR-1.7B"
     (tmp_path / "Qwen3-ASR-1.7B" / "config.json").write_text("{}")
     assert qwen._model_source("Qwen/Qwen3-ASR-1.7B") == str((tmp_path / "Qwen3-ASR-1.7B").resolve())
 
@@ -322,6 +323,26 @@ def test_degenerate_window_is_retried_in_shorter_windows(pipeline):
     assert len(retries) >= 3 and max(retries) <= qwen.RETRY_WINDOW_SECONDS and sum(retries) == pytest.approx(150, abs=0.1)
     assert all(segment["text"] == ZH for segment in result["segments"])
     assert len(result["segments"]) == len(retries) + 1  # the 50 s window was fine on its own
+
+
+@pytest.mark.parametrize("seconds", [40, qwen.RETRY_WINDOW_SECONDS])
+def test_degenerate_short_window_retries_cover_the_clip(pipeline, seconds):
+    pipeline["language"] = "zh"
+    pipeline["audio"]["raw.wav"] = ramp(seconds, RAW_BASE)
+
+    def asr(start, end, language):
+        if language and end - start == seconds:
+            return language, "谢谢大家。" * 300
+        return "Chinese", ZH
+
+    pipeline["asr"] = asr
+    result = qwen.transcribe_audio("raw.wav", "raw.wav", 0, seconds)
+    original, first, second = window_calls(pipeline)
+    assert original == (0, seconds, "Chinese")
+    assert 0 < first[1] < seconds
+    assert second[0] == pytest.approx(first[1], abs=0.01)
+    assert first[1] + second[1] == pytest.approx(seconds)
+    assert [segment["text"] for segment in result["segments"]] == [ZH, ZH]
 
 
 def test_still_degenerate_after_retry_fails_loudly(pipeline):

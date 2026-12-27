@@ -31,6 +31,7 @@ from pathlib import Path
 import numpy as np
 from rich import print as rprint
 from core.utils import load_key, load_key_or, except_handler, check_cancel
+from core.utils.hf_models import fetch_model
 from core.asr_backend.speech_edges import trim_speech_windows
 
 SAMPLE_RATE = 16000
@@ -167,12 +168,12 @@ def resolve_engine(requested=None):
 
 
 def _model_source(repo_id):
-    """Prefer a complete local copy in model_dir (e.g. _model_cache/Qwen3-ASR-1.7B); else the HF cache/Hub."""
+    """Folder of the model: a copy in model_dir (e.g. _model_cache/Qwen3-ASR-1.7B), else the HF cache, else a download."""
     local = Path(load_key("model_dir")) / repo_id.split("/")[-1]
     if (local / "config.json").is_file():
         rprint(f"[green]Using local Qwen model: {local.resolve()}[/green]")
         return str(local.resolve())
-    return repo_id
+    return fetch_model(repo_id)
 
 
 def qwen_language(language):
@@ -476,10 +477,14 @@ def transcribe_window(run, raw, a, b, language, probes=None, offset=0.0, forced=
         if heard_instead:
             raise language_mismatch_error(
                 span, language, f"{reason}; the probe clips sound like {heard_instead}")
+    retry_seconds, search_seconds = RETRY_WINDOW_SECONDS, RETRY_SEARCH_SECONDS
+    if 2 * MIN_WINDOW_SECONDS <= seconds <= retry_seconds:
+        search_seconds = max(MIN_WINDOW_SECONDS, seconds / 4)
+        retry_seconds = (seconds + search_seconds) / 2
     rprint(f"[yellow]⚠️ Qwen3-ASR output for {span} looks degenerate ({reason}); "
-           f"retrying in {RETRY_WINDOW_SECONDS} s windows...[/yellow]")
+           f"retrying in windows of up to {retry_seconds:.2f} s...[/yellow]")
     pieces = []
-    parts = split_windows(raw[a:b], window_seconds=RETRY_WINDOW_SECONDS, search_seconds=RETRY_SEARCH_SECONDS)
+    parts = split_windows(raw[a:b], window_seconds=retry_seconds, search_seconds=search_seconds)
     for sa, sb in parts:
         if sb - sa >= int(MIN_WINDOW_SECONDS * SAMPLE_RATE):
             sub_lang, sub_text = run(raw[a + sa:a + sb], language)

@@ -151,6 +151,8 @@ uv run start.py
 
 以后在 VideoLingo 文件夹中运行 `uv run start.py` 即可启动。Apple Silicon 自动使用 MLX，Intel Mac 使用 CPU 识别。Intel Mac 默认配音只保留新生成的语音，不保留原视频的背景音。
 
+安装前会测试官方源和国内镜像（8 个 PyPI 镜像、2 个 PyTorch 镜像）的延迟和下载速度，给出推荐，按回车即采用。所选源可用时会在 VideoLingo 缓存中记住 90 天，不会修改 pip 的配置；如果你已经给 pip 配置了下载源，则保持不变。直接运行 `setup_env.py` 或 `installer.py` 时默认使用官方源，可用 `--network auto`（自动选较快的）、`ask`、`mirror` 或 `direct` 指定。安装过程的提示跟随系统语言。
+
 ![tutorial](./zh_page.png)
 
 <a id="asr-runtime"></a>
@@ -210,10 +212,10 @@ Azure MAI 使用快速转写 API；OpenRouter 使用[专用音频转写 API](htt
 
 | 内容 | 位置 | 能否与其他工具共用 |
 |:-----|:-----|:-------------------|
-| Python 环境 | 项目文件夹里的 `.venv`；用 `setup_env.py --shared` 时为 `~/.venvs/videolingo`（`start.py` 和 `OneKeyStart.bat` 优先使用它） | 不能。如需使用 WhisperX，必须装进这个环境 |
+| Python 环境 | 默认使用项目文件夹里的 `.venv`；加 `--shared` 时使用 `~/.venvs/videolingo` | 不能。如需使用 WhisperX，必须装进这个环境 |
 | 识别模型（Qwen、WhisperX、对齐模型） | Hugging Face 缓存：`~/.cache/huggingface/hub`；设置了 `HF_HOME` 时为 `$HF_HOME/hub` | 能。所有 Hugging Face 工具读同一个缓存 |
 | 手动放置的模型 | `config.yaml` 的 `model_dir`（默认 `_model_cache`），优先于缓存。Qwen 使用 `_model_cache/<仓库名末段>`（例如 `_model_cache/Qwen3-ASR-1.7B`）。WhisperX 使用 `_model_cache/<模型名>`（例如 `_model_cache/large-v3`；识别语言为 `zh` 时为 `_model_cache/Belle-whisper-large-v3-zh-punct-fasterwhisper`） | 只能复制 |
-| FFmpeg 和 ffprobe | 安装器下载到环境内，或使用 `VIDEOLINGO_FFMPEG_DIR` 指定的文件夹 | 能，通过 `VIDEOLINGO_FFMPEG_DIR` |
+| FFmpeg 和 ffprobe | 每台电脑下载一次，保存在用户缓存目录（`%LOCALAPPDATA%\VideoLingo\ffmpeg`、`~/.cache/VideoLingo/ffmpeg` 或 `~/Library/Caches/VideoLingo/ffmpeg`），或使用 `VIDEOLINGO_FFMPEG_DIR` 指定的文件夹 | 能 |
 
 安装器不会设置环境变量。
 

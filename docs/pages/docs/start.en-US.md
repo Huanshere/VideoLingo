@@ -152,6 +152,8 @@ uv run start.py
 
 To start it later, run `uv run start.py` again from the VideoLingo folder. Apple Silicon uses MLX; Intel Macs use CPU recognition. By default, Intel Mac dubbing uses the new voice without the original background sound.
 
+Before installing, it tests the latency and download speed of the official sources and of mirrors in mainland China (eight PyPI mirrors and two PyTorch mirrors) and recommends one; press Enter to accept. The choice is remembered in VideoLingo's cache for 90 days while that source answers, and does not change your pip configuration. If you have already configured an index for pip, it is kept. `setup_env.py` and `installer.py` use the official sources by default when run directly; choose with `--network auto` (take the faster ones), `ask`, `mirror` or `direct`. Setup messages follow the language of your system.
+
 ![tutorial](./en_page.png)
 
 <a id="asr-runtime"></a>
@@ -211,10 +213,10 @@ Azure MAI uses the fast transcription API; OpenRouter uses its [dedicated audio 
 
 | What | Location | Shared with other tools |
 |:-----|:---------|:------------------------|
-| Python environment | `.venv` in the project folder, or `~/.venvs/videolingo` with `setup_env.py --shared` (found first by `start.py` and `OneKeyStart.bat`) | No. WhisperX, if used, must be installed into this environment |
+| Python environment | `.venv` in the project folder by default, or `~/.venvs/videolingo` with `--shared` | No. WhisperX, if used, must be installed into this environment |
 | Recognition models (Qwen, WhisperX, aligners) | Hugging Face cache: `~/.cache/huggingface/hub`, or `$HF_HOME/hub` when `HF_HOME` is set | Yes. Every Hugging Face tool reads the same cache |
 | Pre-placed models | `model_dir` in `config.yaml` (default `_model_cache`), checked before the cache. Qwen uses `_model_cache/<last part of the repo id>` (for example `_model_cache/Qwen3-ASR-1.7B`). WhisperX uses `_model_cache/<model name>` (for example `_model_cache/large-v3`; with recognition language `zh`, `_model_cache/Belle-whisper-large-v3-zh-punct-fasterwhisper`) | Only by copying |
-| FFmpeg and ffprobe | Downloaded into the environment by the installer, or the folder in `VIDEOLINGO_FFMPEG_DIR` | Yes, with `VIDEOLINGO_FFMPEG_DIR` |
+| FFmpeg and ffprobe | Downloaded once per computer into the user cache folder (`%LOCALAPPDATA%\VideoLingo\ffmpeg`, `~/.cache/VideoLingo/ffmpeg` or `~/Library/Caches/VideoLingo/ffmpeg`), or the folder in `VIDEOLINGO_FFMPEG_DIR` | Yes |
 
 The installer does not set environment variables.
 
@@ -260,3 +262,9 @@ The local HTTP API replaces Excel batch mode and shares the Streamlit pipeline. 
 8. **spaCy model missing**: VideoLingo normally downloads the model when it is first needed. Check your internet connection, then retry the step.
 
 9. **Torch package versions disagree**: Close VideoLingo, then start it again to repair: double-click `OneKeyStart.bat` on Windows, or run `uv run start.py` for a source installation. Intel Macs use Torch/torchaudio 2.2.2 with torchvision 0.17.2; other platforms use 2.8.0 with 0.23.0. Keep the three packages matched. Demucs is not installed automatically on Intel Macs.
+
+### OpenRouter speech preset
+
+For optional OpenRouter TTS, choose **OpenRouter** in the TTS settings and enter an OpenRouter API key. This sends the text to OpenRouter and may incur charges. According to the [OpenRouter TTS documentation](https://openrouter.ai/docs/guides/overview/multimodal/tts), WAV is supported for Gemini TTS. The preset uses `google/gemini-2.5-flash-tts`, the `Kore` voice and WAV output at `https://openrouter.ai/api/v1/audio/speech`. Availability and pricing depend on OpenRouter; this integration has not been live-verified here.
+
+For manual configuration, set `tts_method: openai_tts`, `openai_tts.provider: openrouter`, and `openai_tts.openrouter_api_key`. The OpenRouter key is separate from `openai_tts.api_key`; `base_url`, `model`, and `voice` are legacy OpenLux/custom settings and do not override this preset. Only Kore is supported. To return to OpenLux, select it in the UI or set `provider: openlux`. An OpenRouter URL in the legacy `base_url` is rejected to prevent sending the legacy key to OpenRouter.
