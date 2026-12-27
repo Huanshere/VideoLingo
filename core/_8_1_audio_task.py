@@ -97,6 +97,20 @@ def process_srt():
         
         subtitles.append({'number': number, 'start_time': start_time, 'end_time': end_time, 'duration': duration, 'text': text, 'origin': origin})
     
+    # A point timestamp needs a nonempty reference even on the final line.
+    for i, cue in enumerate(subtitles):
+        if cue["duration"] == 0:
+            today = datetime.date.today()
+            point = datetime.datetime.combine(today, cue["start_time"])
+            stop = min(point + datetime.timedelta(milliseconds=100),
+                       datetime.datetime.combine(today, datetime.time(23, 59, 59, 999000)))
+            if i + 1 < len(subtitles) and subtitles[i+1]["start_time"] > cue["start_time"]:
+                stop = min(stop, datetime.datetime.combine(today, subtitles[i+1]["start_time"]))
+            if point == stop:
+                point -= datetime.timedelta(milliseconds=1)
+                cue["start_time"] = point.time()
+            cue["end_time"] = stop.time()
+            cue["duration"] = (stop - point).total_seconds()
     df = pd.DataFrame(subtitles)
     
     i = 0
