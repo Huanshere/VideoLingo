@@ -20,7 +20,6 @@ spacy>=3.8.7,<3.9
 fastapi>=0.115,<1
 uvicorn>=0.30,<1
 streamlit>=1.49.1,<2
-streamlit-searchbox>=0.1.24,<0.2
 yt-dlp>=2026.6.9
 json-repair>=0.58.6,<1
 ruamel.yaml>=0.19.1,<0.20

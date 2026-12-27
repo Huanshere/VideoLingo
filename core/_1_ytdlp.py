@@ -19,6 +19,15 @@ def sanitize_filename(filename):
     # Use default name if filename is empty
     return filename if filename else 'video'
 
+def input_destination(filename, save_path='output'):
+    """(path in output/, "video" or "audio") for a media file of the user, clear of our own output names."""
+    stem, ext = os.path.splitext(filename.replace(' ', '_'))
+    name = (re.sub(r'[^\w\-.]', '', stem).strip('.') or 'video') + ext.lower()
+    if name.lower() in GENERATED_AUDIO_NAMES | GENERATED_VIDEO_NAMES:
+        name = 'input_' + name
+    kind = "video" if ext.lower().lstrip('.') in load_key("allowed_video_formats") else "audio"
+    return os.path.join(save_path, name), kind
+
 def update_ytdlp():
     try:
         subprocess.check_call([sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp"])
