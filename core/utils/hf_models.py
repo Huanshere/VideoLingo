@@ -19,15 +19,18 @@ MIRROR = "https://hf-mirror.com"
 # The official source is used without comparing when it answers this fast (seconds).
 FAST_ENOUGH = 1.0
 
+IGNORED_FILES = [".gitattributes", "README.md", "*.gguf", "*.h5", "*.msgpack", "*.onnx", "*.ot", "language_model/*", "onnx/*"]
+
 # A process of its own: huggingface_hub reads its endpoint and transfer settings once, at import.
 DOWNLOAD = """
+import json
 import sys
 from huggingface_hub import HfApi, snapshot_download
 repo = sys.argv[1]
 token = None if sys.argv[2] == "official" else False
-revision = sys.argv[3] or None
+ignored = json.loads(sys.argv[3])
+revision = sys.argv[4] or None
 files = [item.rfilename for item in HfApi().model_info(repo, revision=revision, token=token).siblings]
-ignored = ["*.gguf", "*.h5", "*.msgpack", "*.onnx", "*.ot", "language_model/*", "onnx/*"]
 if any(name.endswith(".safetensors") for name in files):
     ignored.append("pytorch_model*.bin")  # the same weights again
 snapshot_download(repo, revision=revision, ignore_patterns=ignored, token=token)
@@ -63,9 +66,17 @@ def cached_model(repo_id, required=(), revision=None):
     from huggingface_hub import snapshot_download
     from huggingface_hub.errors import LocalEntryNotFoundError
     try:
-        folder = snapshot_download(repo_id, revision=revision, local_files_only=True)
-    except LocalEntryNotFoundError:
-        return None
+        folder = snapshot_download(repo_id, revision=revision, local_files_only=True, ignore_patterns=IGNORED_FILES)
+    except LocalEntryNotFoundError as exc:
+        # The downloader skips duplicate PyTorch weights when safetensors are present.
+        partial = getattr(exc, "snapshot_path", None)
+        if not partial or not any(Path(partial).glob("*.safetensors")):
+            return None
+        try:
+            folder = snapshot_download(repo_id, revision=revision, local_files_only=True,
+                                       ignore_patterns=[*IGNORED_FILES, "pytorch_model*.bin"])
+        except LocalEntryNotFoundError:
+            return None
     return folder if _has_files(folder, required) else None
 
 
@@ -89,8 +100,8 @@ def _download(repo_id, endpoint, revision=None):
         env["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
         env["HF_HUB_DISABLE_XET"] = "1"  # Xet asks huggingface.co itself for permission
         env["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
-    process = subprocess.Popen(
-        [sys.executable, "-c", DOWNLOAD, repo_id, "official" if official else "mirror", revision or ""], env=env)
+    process = subprocess.Popen([sys.executable, "-c", DOWNLOAD, repo_id, "official" if official else "mirror",
+                                json.dumps(IGNORED_FILES), revision or ""], env=env)
     try:
         while process.poll() is None:
             check_cancel()
