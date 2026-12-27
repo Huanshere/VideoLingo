@@ -8,7 +8,8 @@ from pathlib import Path
 from pydub import AudioSegment
 from rich.panel import Panel
 from rich.text import Text
-from core._1_ytdlp import find_video_files
+from threading import Lock
+from core.utils.config_utils import save_settings
 from core.asr_backend.audio_preprocess import get_audio_duration
 from core.utils import *
 from core.utils.models import *
@@ -45,6 +46,7 @@ def siliconflow_fish_tts(text, save_path, mode="preset", voice_id=None, ref_audi
         }
     else: raise ValueError("Invalid mode")
 
+    check_cancel()
     response = requests.post(API_URL_SPEECH, json=payload, headers=headers, timeout=180)
     if response.status_code == 200:
         wav_file_path = Path(save_path).with_suffix('.wav')
@@ -77,6 +79,7 @@ def create_custom_voice(audio_path, text, custom_name=None):
     }
     
     rprint(f"[yellow]🚀 Sending request to create voice...")
+    check_cancel()
     response = requests.post(API_URL_VOICE, json=payload, headers={"Authorization": f'Bearer {load_key("sf_fish_tts.api_key")}', "Content-Type": "application/json"}, timeout=180)
     response_json = response.json()
     
@@ -120,7 +123,7 @@ def merge_audio(files, output):
     rprint(f"[green]Successfully merged audio files")
     return True
 
-def get_ref_audio(task_df):
+def _reference_files(task_df):
     """Get reference audio and text, ensuring the combined text length does not exceed 100 characters"""
     rprint(f"[blue]🎯 Starting reference audio selection process...")
     
@@ -131,6 +134,8 @@ def get_ref_audio(task_df):
     
     for _, row in task_df.iterrows():
         current_text = row['origin']
+        if not isinstance(current_text, str) or not current_text.strip():
+            continue
         
         # If no valid record has been found yet
         if not found_first:
@@ -166,17 +171,38 @@ def get_ref_audio(task_df):
     audio_files = [f"{_AUDIO_REFERS_DIR}/{row['number']}.wav" for row in selected]
     rprint(f"[yellow]🎵 Audio files to merge: {audio_files}")
     
-    combined_audio = f"{_AUDIO_REFERS_DIR}/combined_reference.wav"
-    success = merge_audio(audio_files, combined_audio)
-    
-    if not success:
-        rprint(f"[red]❌ Error: Failed to merge audio files")
-        return None, None
-        
-    rprint(f"[green]✅ Successfully created combined audio: {combined_audio}")
-    rprint(f"[green]📝 Final combined text: {combined_text} | Length: {len(combined_text)}")
-    
-    return combined_audio, combined_text
+    return audio_files, combined_text
+
+
+_UPLOAD_LOCK = Lock()
+
+
+def _custom_voice(task_df):
+    # Concurrent lines must see a matching voice ID and content fingerprint.
+    with _UPLOAD_LOCK:
+        check_cancel()
+        files, text = _reference_files(task_df)
+        if not files:
+            return None
+        settings = load_key("sf_fish_tts")
+        digest = hashlib.sha256()
+        for value in (MODEL_NAME, str(REFER_SAMPLE_RATE), settings["api_key"], text):
+            digest.update(hashlib.sha256(value.encode()).digest())
+        for path in files:
+            check_cancel()
+            digest.update(hashlib.sha256(Path(path).read_bytes()).digest())
+        key = digest.hexdigest()
+        if settings.get("custom_name") == key and settings.get("voice_id"):
+            return settings["voice_id"]
+
+        merged = f"{_AUDIO_REFERS_DIR}/combined_reference.wav"
+        if not merge_audio(files, merged):
+            return None
+        check_cancel()
+        voice_id = create_custom_voice(merged, text, key[:8])
+        save_settings({"sf_fish_tts.voice_id": voice_id, "sf_fish_tts.custom_name": key})
+        return voice_id
+
 
 def siliconflow_fish_tts_for_videolingo(text, save_as, number, task_df):
     sf_fish_set = load_key("sf_fish_tts")
@@ -185,23 +211,9 @@ def siliconflow_fish_tts_for_videolingo(text, save_as, number, task_df):
     if MODE == "preset":
         return siliconflow_fish_tts(text, save_as, mode="preset")
     elif MODE == "custom":
-        video_file = find_video_files()
-        custom_name = hashlib.md5(video_file.encode()).hexdigest()[:8]
-        rprint(f"[yellow]Using custom name: {custom_name}")
-        log_name = load_key("sf_fish_tts.custom_name")
-        
-        if log_name != custom_name:
-            # Get the merged reference audio and text
-            ref_audio, ref_text = get_ref_audio(task_df)
-            if ref_audio is None or ref_text is None:
-                rprint(f"[red]Failed to get reference audio and text, falling back to preset mode")
-                return siliconflow_fish_tts(text, save_as, mode="preset")
-                
-            voice_id = create_custom_voice(ref_audio, ref_text, custom_name)
-            update_key("sf_fish_tts.voice_id", voice_id)
-            update_key("sf_fish_tts.custom_name", custom_name)
-        else:
-            voice_id = load_key("sf_fish_tts.voice_id")
+        voice_id = _custom_voice(task_df)
+        if not voice_id:
+            return siliconflow_fish_tts(text, save_as, mode="preset")
         return siliconflow_fish_tts(text=text, save_path=save_as, mode="custom", voice_id=voice_id)
     elif MODE == "dynamic":
         ref_audio_path = f"{_AUDIO_REFERS_DIR}/{number}.wav"

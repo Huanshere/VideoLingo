@@ -121,6 +121,8 @@ def process_srt():
     method = load_key("tts_method")
     if method == "fish_audio" and (load_key_or("fish_audio.mode", "clone") or "clone") == "clone":
         label_cues(df)
+    elif method == "sf_cosyvoice2":
+        label_cues(df)
     elif method == "voxcpm":
         from core.tts_backend.voxcpm_tts import MANUAL_REFERENCE_AUDIO_PATH, _resolve_mode
         if _resolve_mode(load_key_or("voxcpm", {})) != "default" and not MANUAL_REFERENCE_AUDIO_PATH.is_file():
