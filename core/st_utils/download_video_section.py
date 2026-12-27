@@ -209,6 +209,7 @@ def download_video_section():
             preview = None
 
         if st.button(t("Get Video Info"), key="get_video_info_button", width="stretch"):
+            st.session_state.pop("_youtube_metadata_preview", None)
             if not url:
                 st.warning(t("Please enter a YouTube link."))
             else:

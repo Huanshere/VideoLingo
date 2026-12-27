@@ -100,3 +100,13 @@ def test_preview_explains_how_to_sign_in(monkeypatch, tmp_path):
 
     assert app.error
     assert any('cookies.txt' in item.value for item in app.info)
+
+
+def test_refresh_failure_clears_the_previous_preview(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+    lookup = Mock(side_effect=[{'title': 'Previous title'}, RuntimeError('timeout')])
+    app = _preview_app(monkeypatch, tmp_path, lookup)
+    assert any('Previous title' in item.value for item in app.markdown)
+    app.button(key='get_video_info_button').click().run()
+    assert app.error and not app.exception
+    assert not any('Previous title' in item.value for item in app.markdown)
