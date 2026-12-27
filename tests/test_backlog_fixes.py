@@ -199,7 +199,9 @@ def _refer_audio(monkeypatch, tmp_path):
     monkeypatch.setattr(refer, "find_spec", lambda name: None)
     monkeypatch.setattr(refer.pd, "read_excel", lambda path: pd.DataFrame(
         {"number": [1, 2], "start_time": ["00:00:00,000", "00:00:01,000"], "end_time": ["00:00:01,000", "00:00:02,000"]}))
-    monkeypatch.setattr(refer.sf, "read", lambda path: (np.zeros(32000, dtype="float32"), 16000))
+    source = tmp_path / "raw.wav"
+    refer.sf.write(source, np.zeros(32000, dtype="float32"), 16000)
+    monkeypatch.setattr(refer, "_RAW_AUDIO_FILE", str(source))
     return refer, refers, segs
 
 
@@ -215,11 +217,45 @@ def test_refer_audio_is_extracted_even_when_dub_segments_exist(monkeypatch, tmp_
 def test_refer_audio_is_skipped_when_references_exist(monkeypatch, tmp_path):
     refer, refers, _ = _refer_audio(monkeypatch, tmp_path)
     refers.mkdir()
-    (refers / "1.wav").write_bytes(b"existing")
+    for name in ("1.wav", "2.wav"):
+        refer.sf.write(refers / name, [0.25] * 16000, 16000)
 
     refer.extract_refer_audio_main()
 
-    assert [path.name for path in refers.iterdir()] == ["1.wav"]
+    for path in refers.iterdir():
+        with refer.sf.SoundFile(path) as stream:
+            assert stream.read().mean() == .25
+
+
+def test_interrupted_reference_extraction_is_completed(monkeypatch, tmp_path):
+    refer, refers, _ = _refer_audio(monkeypatch, tmp_path)
+    refers.mkdir()
+    refer.sf.write(refers / "1.wav", [0.25] * 16000, 16000)
+
+    refer.extract_refer_audio_main()
+
+    with refer.sf.SoundFile(refers / "1.wav") as stream:
+        assert stream.read().mean() == .25
+    assert (refers / "2.wav").stat().st_size > 0
+
+
+def test_half_a_reference_clip_is_written_again(monkeypatch, tmp_path):
+    refer, refers, _ = _refer_audio(monkeypatch, tmp_path)
+    write = refer.sf.write
+
+    def interrupted(path, *args, **kwargs):
+        with open(path, "wb") as file:
+            file.write(b"half")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(refer.sf, "write", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        refer.extract_refer_audio_main()
+    monkeypatch.setattr(refer.sf, "write", write)
+    refer.extract_refer_audio_main()
+
+    assert sorted(path.name for path in refers.iterdir()) == ["1.wav", "2.wav"]
+    assert all(path.read_bytes().startswith(b"RIFF") for path in refers.iterdir())
 
 
 # ------------------------------------------------------------------
@@ -302,6 +338,11 @@ def test_parse_json_response_rejects_a_reply_without_an_object(content):
     ("http://localhost:11434/v1/chat/completions", "http://localhost:11434/v1"),
     (" https://api.deepseek.com ", "https://api.deepseek.com/v1"),
     ("https://ark.cn-beijing.volces.com/api/v3/chat/completions", "https://ark.cn-beijing.volces.com/api/v3"),
+    ("ark.cn-beijing.volces.com", "https://ark.cn-beijing.volces.com/api/v3"),
+    ("https://spark-api-open.xf-yun.com/v1", "https://spark-api-open.xf-yun.com/v1"),
+    ("http://ark.local:8000/v1", "http://ark.local:8000/v1"),
+    ("https://ark.ap-southeast.bytepluses.com/api/v3", "https://ark.ap-southeast.bytepluses.com/api/v3"),
+    ("http://[::1", "http://[::1/v1"),  # still being typed in the sidebar
 ])
 def test_normalize_base_url(base_url, expected):
     assert _ask_gpt_module().normalize_base_url(base_url) == expected
@@ -338,7 +379,8 @@ def _check_api(monkeypatch, tmp_path, outcome, key="sk-test"):
               "api.model": "test-model", "api.llm_support_json": False}
     seen = {}
 
-    def fake_openai(api_key, base_url):
+    def fake_openai(api_key, base_url, *, max_retries):
+        assert max_retries == 0
         seen.update(api_key=api_key, base_url=base_url)
         return SimpleNamespace(chat=SimpleNamespace(completions=completions))
 
@@ -440,29 +482,40 @@ def test_split_by_mark_handles_text_longer_than_the_tokenizer_limit(tmp_path, mo
     assert lines == [f"This is sentence number {i}." for i in range(6000)]
 
 
+def test_punctuation_on_its_own_stays_with_the_sentence_before_it(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import core.spacy_utils.split_by_mark  # noqa: F401
+    module = sys.modules["core.spacy_utils.split_by_mark"]
+
+    sentences = [SimpleNamespace(text=text) for text in ("你好", "。", "世界", "！", "再见")]
+    output = tmp_path / "split_by_mark.txt"
+    monkeypatch.setattr(module, "SPLIT_BY_MARK_FILE", str(output))
+    monkeypatch.setattr(module, "load_key", lambda key: "zh")
+    monkeypatch.setattr(module.pd, "read_excel", lambda path: pd.DataFrame({"text": ["你好"]}))
+
+    module.split_by_mark(lambda text: SimpleNamespace(has_annotation=lambda name: True, sents=sentences))
+
+    assert output.read_text(encoding="utf-8").split("\n") == ["你好。", "世界！", "再见", ""]
+
+
 # ------------------------------------------------------------------
-# _10_gen_audio: dubbing that does not fit is sped up to the limit, then truncated
-# (#436, #453, #351, #536)
+# _10_gen_audio: reserve enough time for complete lines (#436, #453, #351, #536)
 # ------------------------------------------------------------------
 
-def _chunk(real_durs, tol_dur=2.0, tolerance=0.0, gap=0.0):
-    count = len(real_durs)
-    return pd.DataFrame({"real_dur": real_durs, "tol_dur": [tol_dur] * count,
-                         "tolerance": [tolerance] * count, "gap": [gap] * count})
+@pytest.mark.parametrize("duration,slot", [(1., 2.), (2.2, 2.), (5., 2.), (87.6, .2), (1., .1), (1., .05)])
+def test_speed_factor_is_clamped(duration, slot):
+    from core.utils.dub_schedule import frames, schedule
 
-
-@pytest.mark.parametrize("chunk,expected", [
-    (_chunk([1.0, 1.0]), (1.0, True)),                       # fits as it is
-    (_chunk([2.2, 2.2]), (1.128, True)),                     # a little faster
-    (_chunk([5.0, 5.0]), (1.4, False)),                      # used to be 2.564
-    (_chunk([87.6], tol_dur=0.2), (1.4, False)),             # used to be atempo=876
-    (_chunk([1.0], tol_dur=0.1), (1.4, False)),              # used to divide by zero
-    (_chunk([1.0], tol_dur=0.05), (1.4, False)),             # used to be negative
-])
-def test_speed_factor_is_clamped(chunk, expected):
-    from core._10_gen_audio import process_chunk
-
-    assert process_chunk(chunk, accept=1.2, min_speed=1.0, max_speed=1.4) == expected
+    room = frames(slot)
+    size = frames(duration)
+    if size > room * 1.4:
+        with pytest.raises(ValueError, match="cannot fit"):
+            schedule([0], [room], [size], room, 1., 1.2, 1.4)
+    else:
+        (start, speed), = schedule([0], [room], [size], room, 1., 1.2, 1.4)
+        assert 1 <= speed <= 1.4
+        assert start + size / speed <= room
 
 
 def _dub_tasks(monkeypatch, tmp_path, durations, lines):
@@ -492,38 +545,27 @@ def _dub_tasks(monkeypatch, tmp_path, durations, lines):
     return audio, tasks
 
 
-def test_overlong_dubbing_is_truncated_and_logged(monkeypatch, tmp_path):
-    import json
+@pytest.mark.parametrize("durations", [(2.8, 2.1, 2.8), (4.2, 2.8, 1.4)])
+def test_overlong_dubbing_uses_available_intro_instead_of_cutting_tail(monkeypatch, tmp_path, durations):
     from pydub import AudioSegment
 
-    audio, tasks = _dub_tasks(monkeypatch, tmp_path, (2.8, 2.1, 2.8), ["first", "second", "third"])
-
+    audio, tasks = _dub_tasks(monkeypatch, tmp_path, durations, ["first", "second", "third"])
     result = audio.merge_chunks(tasks)
+    times = sum(result.new_sub_times, [])
+    assert 0 <= times[0][0] < 10
+    assert times[-1][1] <= 14.
+    for (start, end), key, duration in zip(times, ["1_0", "2_0", "2_1"], durations):
+        wav = AudioSegment.from_wav(tmp_path / (key + ".wav"))
+        assert wav.rms > 0
+        assert end - start == pytest.approx(len(wav) / 1000, abs=.001)
+        assert end - start >= duration / 1.4 - .001
 
-    # at the 1.4 limit: 2.0s + 1.5s + 2.0s in a 4 second chunk
-    assert result.at[0, "new_sub_times"] == [[10.0, 12.0]]
-    assert result.at[1, "new_sub_times"] == [[12.0, 13.5], [13.5, 14.0]]
-    assert len(AudioSegment.from_wav(tmp_path / "2_1.wav")) == 500
-    assert len(AudioSegment.from_wav(tmp_path / "2_0.wav")) == 1500
-    log = json.loads((tmp_path / "log" / "dub_truncated.json").read_text(encoding="utf-8"))
-    assert log == [{"number": 2, "line": "third", "spoken_seconds": 2.0, "kept_seconds": 0.5, "speed_factor": 1.4}]
 
-
-def test_line_that_starts_after_the_chunk_end_becomes_silence(monkeypatch, tmp_path):
-    import json
-    from pydub import AudioSegment
-
-    audio, tasks = _dub_tasks(monkeypatch, tmp_path, (4.2, 2.8, 1.4), ["first", "second", "third"])
-
-    result = audio.merge_chunks(tasks)
-
-    # 3.0s + 2.0s + 1.0s: the second line is cut to 1s, the third has no room at all
-    assert result.at[0, "new_sub_times"] == [[10.0, 13.0]]
-    assert result.at[1, "new_sub_times"] == [[13.0, 14.0], [14.0, 14.0]]
-    assert len(AudioSegment.from_wav(tmp_path / "2_1.wav")) == 10
-    assert AudioSegment.from_wav(tmp_path / "2_1.wav").rms == 0
-    log = json.loads((tmp_path / "log" / "dub_truncated.json").read_text(encoding="utf-8"))
-    assert [(item["line"], item["kept_seconds"]) for item in log] == [("second", 1.0), ("third", 0.0)]
+def test_impossible_duration_is_reported_before_render(monkeypatch, tmp_path):
+    audio, tasks = _dub_tasks(monkeypatch, tmp_path, (24., 1., 1.), ["first", "second", "third"])
+    with pytest.raises(ValueError, match="cannot fit"):
+        audio.merge_chunks(tasks)
+    assert not list(tmp_path.glob("*.wav"))
 
 
 def test_dubbing_that_fits_leaves_no_truncation_log(monkeypatch, tmp_path):
@@ -538,7 +580,7 @@ def test_dubbing_that_fits_leaves_no_truncation_log(monkeypatch, tmp_path):
     assert not log.exists()
 
 
-def test_abnormal_duration_after_speed_change_is_trimmed(monkeypatch, tmp_path):
+def test_speed_change_keeps_actual_output_for_replanning(monkeypatch, tmp_path):
     from pydub import AudioSegment
     from pydub.generators import Sine
     from core import _10_gen_audio as audio
@@ -554,7 +596,7 @@ def test_abnormal_duration_after_speed_change_is_trimmed(monkeypatch, tmp_path):
 
     audio.adjust_audio_speed(str(source), str(output), 1.25)
 
-    assert len(AudioSegment.from_wav(output)) == 3200
+    assert len(AudioSegment.from_wav(output)) == 4000
 
 
 # ------------------------------------------------------------------
@@ -682,6 +724,39 @@ def test_failed_polish_step_falls_back_to_the_direct_translation(monkeypatch):
 
     assert module.translate_lines("Hello.\nBye.", None, None, None, None) == ("你好。\n再见。", "Hello.\nBye.")
     assert calls == ["translate_faithfulness", "translate_expressiveness"]
+
+
+@pytest.mark.parametrize("direct", [None, 5, ["你好。"]])
+def test_translation_that_is_not_text_is_rejected_before_it_is_cached(monkeypatch, direct):
+    module, _ = _translate_lines(monkeypatch, {"translate_faithfulness": {"1": {"direct": direct}}}, reflect=False)
+
+    with pytest.raises(ValueError, match="not text"):
+        module.translate_lines("Hello.", None, None, None, None)
+
+
+def test_translation_does_not_need_the_original_back(monkeypatch):
+    module, _ = _translate_lines(monkeypatch, {"translate_faithfulness": {"1": {"direct": "你好。"}}}, reflect=False)
+
+    assert module.translate_lines("Hello.", None, None, None, None) == ("你好。", "Hello.")
+
+
+def test_repeated_chunks_keep_their_own_translations(monkeypatch, tmp_path):
+    import json
+    import core._4_2_translate as translate
+
+    (tmp_path / "terms.json").write_text(json.dumps({"theme": ""}), encoding="utf-8")
+    pd.DataFrame({"text": ["OK"]}).to_excel(tmp_path / "chunks.xlsx", index=False)
+    monkeypatch.setattr(translate, "_4_1_TERMINOLOGY", str(tmp_path / "terms.json"))
+    monkeypatch.setattr(translate, "_2_CLEANED_CHUNKS", str(tmp_path / "chunks.xlsx"))
+    monkeypatch.setattr(translate, "_4_2_TRANSLATION", str(tmp_path / "result.xlsx"))
+    monkeypatch.setattr(translate, "load_key", {"max_workers": 2, "min_trim_duration": 99}.__getitem__)
+    monkeypatch.setattr(translate, "split_chunks_by_chars", lambda chunk_size, max_i: ["OK", "OK"])
+    monkeypatch.setattr(translate, "translate_chunk", lambda chunk, chunks, theme, i: (i, chunk, ["好的", "行吧"][i]))
+    monkeypatch.setattr(translate, "align_timestamp", lambda text, table, *args, **kwargs: table.assign(duration=1))
+
+    translate.translate_all.__wrapped__()
+
+    assert pd.read_excel(tmp_path / "result.xlsx")["Translation"].tolist() == ["好的", "行吧"]
 
 
 def test_failed_faithful_translation_is_still_an_error(monkeypatch):
@@ -934,6 +1009,7 @@ def _dub_video(monkeypatch, tmp_path, codec, container, has_background=True):
     monkeypatch.setattr(merge, 'find_video_files', lambda: str(source))
     monkeypatch.setattr(merge, '_BACKGROUND_AUDIO_FILE', 'output/background.wav')
     monkeypatch.setattr(merge, 'load_key', {'burn_subtitles': False, 'ffmpeg_gpu': False}.__getitem__)
+    monkeypatch.setattr(merge, 'load_key_or', lambda key, default: default)
     monkeypatch.setattr(merge, 'check_cancel', lambda: None)
     merge.merge_video_audio()
     probe = subprocess.run(['ffprobe', '-v', 'error', '-show_streams', '-of', 'json',

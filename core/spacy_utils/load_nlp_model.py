@@ -41,7 +41,11 @@ def init_nlp():
         rprint(f"[yellow]Downloading {model} model...[/yellow]")
         rprint("[yellow]If download failed, please check your network and try again.[/yellow]")
         if language.lower() in CONFIGURED_SPACY_MODELS:
-            download(model)
+            try:
+                download(model)
+            except SystemExit as exc:  # spaCy's download exits on failure
+                raise RuntimeError(f"The spaCy model {model} could not be downloaded. "
+                                   "Check your connection to github.com and try again.") from exc
             nlp = spacy.load(model)
         else:
             # A built-in default must not stop the pipeline (spaCy's download exits on failure).

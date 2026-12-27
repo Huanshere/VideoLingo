@@ -46,7 +46,9 @@ def gpt_sovits_tts(text, text_lang, save_path, ref_audio_path, prompt_lang, prom
             rprint(f"[bold green]Audio saved successfully:[/bold green] {full_save_path}")
         return True
 
-    response = requests.post('http://127.0.0.1:9880/tts', json=payload)
+    with requests.Session() as session:
+        session.trust_env = False  # as in sovits_ready(): a proxy cannot reach this computer
+        response = session.post('http://127.0.0.1:9880/tts', json=payload, timeout=600)
     if response.status_code != 200:
         raise ValueError(f"GPT-SoVITS request failed: HTTP {response.status_code} {response.text[:200]}")
     return save_audio(response, save_path, current_dir)
@@ -83,8 +85,13 @@ def gpt_sovits_tts_for_videolingo(text, save_as, number, task_df):
         print(f"Detected language: {prompt_lang}")
         prompt_text = content
     elif REFER_MODE in [2, 3]:
+        # The text has to be the one that is spoken in the reference audio. The first line is not always number 1.
+        first_audio_path = current_dir / f"output/audio/refers/{task_df['number'].iloc[0]}.wav"
+        first_text = task_df['origin'].iloc[0]
+        if REFER_MODE == 2:
+            prompt_text = first_text
         # Check if the reference audio file exists
-        ref_audio_path = current_dir / ("output/audio/refers/1.wav" if REFER_MODE == 2 else f"output/audio/refers/{number}.wav")
+        ref_audio_path = first_audio_path if REFER_MODE == 2 else current_dir / f"output/audio/refers/{number}.wav"
         if not ref_audio_path.exists():
             # If the file does not exist, try to extract the reference audio
             try:
@@ -103,8 +110,7 @@ def gpt_sovits_tts_for_videolingo(text, save_as, number, task_df):
         if REFER_MODE != 3:
             raise
         rprint(f"[bold red]TTS request failed, switching back to mode 2 and retrying[/bold red]")
-        ref_audio_path = current_dir / "output/audio/refers/1.wav"
-        gpt_sovits_tts(text, TARGET_LANGUAGE, save_as, ref_audio_path, prompt_lang, prompt_text)
+        gpt_sovits_tts(text, TARGET_LANGUAGE, save_as, first_audio_path, prompt_lang, first_text)
 
 
 def find_and_check_config_path(dubbing_character):

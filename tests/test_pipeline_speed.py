@@ -71,10 +71,11 @@ def test_lines_are_placed_at_their_time(monkeypatch, tmp_path):
     for number, rate in ((0, 24000), (2, 24000), (3, 44100)):
         Sine(440, sample_rate=rate).to_audio_segment(duration=500).export(files[number], format="wav")
     times = [[0.2504, 0.75], [1.0, 1.5], [2.0007, 2.5], [2.5, 3.0]]
-    merged = merge.merge_audio_segments(files, times)  # line 1 is missing
-    assert (merged.frame_rate, merged.channels, len(merged)) == (16000, 1, 3001)
-    empty = merge.merge_audio_segments([str(tmp_path / "missing.wav")], [[0.0, 0.5]])
-    assert (empty.frame_rate, len(empty)) == (16000, 0)
+    with pytest.raises(FileNotFoundError):
+        merge.merge_audio_segments(files, times)
+    AudioSegment.silent(duration=500).export(files[1], format="wav").close()
+    merged = merge.merge_audio_segments(files, times)
+    assert (merged.frame_rate, merged.channels, len(merged)) == (16000, 1, 3000)
     assert merged[:250].rms == merged[760:2000].rms == 0
     assert min(merged[260:740].rms, merged[2010:2490].rms, merged[2510:2990].rms) > 1000
 

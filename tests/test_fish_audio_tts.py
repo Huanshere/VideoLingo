@@ -1,5 +1,6 @@
 """Fish Audio, the official API: the requests of the backend (offline, the HTTP call is replaced)."""
 import struct
+from pydub.generators import Sine
 import wave
 
 import msgpack
@@ -40,7 +41,7 @@ def video(monkeypatch, tmp_path):
     refers = tmp_path / "refers"
     refers.mkdir()
     for number, seconds in ((1, 6), (2, 7), (4, 8)):
-        AudioSegment.silent(duration=seconds * 1000, frame_rate=32000).export(refers / f"{number}.wav", format="wav")
+        Sine(220 * number, sample_rate=32000).to_audio_segment(duration=seconds * 1000).export(refers / f"{number}.wav", format="wav")
     monkeypatch.setattr(fish, "_AUDIO_REFERS_DIR", str(refers))
     monkeypatch.setattr("time.sleep", lambda seconds: None)
     return pd.DataFrame({"number": [1, 2, 4], "origin": ["First line.", "Second line.", "Third line."]})
@@ -110,14 +111,14 @@ def test_reference_stays_within_30_seconds(monkeypatch, tmp_path):
     refers = tmp_path / "refers"
     refers.mkdir()
     for number, seconds in ((1, 12), (2, 20), (3, 5)):
-        AudioSegment.silent(duration=seconds * 1000, frame_rate=16000).export(refers / f"{number}.wav", format="wav")
+        Sine(220 * number, sample_rate=16000).to_audio_segment(duration=seconds * 1000).export(refers / f"{number}.wav", format="wav")
     monkeypatch.setattr(fish, "_AUDIO_REFERS_DIR", str(refers))
     tasks = pd.DataFrame({"number": [1, 2, 3], "origin": ["One.", "Two.", "Three."]})
 
     audio, text = fish.stable_reference(tasks)
 
-    assert text == "One."  # 12 + 20 s would be more than 30 s
-    assert _seconds(audio, tmp_path) == pytest.approx(12, abs=0.01)
+    assert text == "One. Three."  # Skip the oversized middle clip.
+    assert _seconds(audio, tmp_path) == pytest.approx(17, abs=0.01)
 
 
 def test_missing_reference_clips_are_an_error(monkeypatch, tmp_path):
@@ -188,7 +189,6 @@ def test_dubbing_uses_the_backend_for_the_method_fish_audio(monkeypatch, tmp_pat
 
     monkeypatch.setattr(tts_main, "load_key", lambda key: "fish_audio")
     monkeypatch.setattr(tts_main, "fish_audio_tts", speak)
-    monkeypatch.setattr(tts_main, "get_audio_duration", lambda path: 0.5)
 
     tts_main.tts_main("你好世界", str(tmp_path / "7.wav"), 7, None)
 
@@ -239,3 +239,91 @@ def test_provider_with_one_method_has_no_method_box(monkeypatch, method, boxes):
 
     assert not app.exception
     assert [box.label for box in app.selectbox] == boxes
+
+
+def test_only_target_speaker_reaches_the_provider(video, monkeypatch, tmp_path):
+    service = _use(monkeypatch, _Answer(200, content=_streamed_wav()))
+    video["speaker_id"] = ["A", "B", "A"]
+    for number, expected in [(1, "First line. Third line."), (2, "Second line.")]:
+        fish.fish_audio_tts("translated", tmp_path / f"out{number}.wav", number, video)
+        assert service.calls[-1]["body"]["references"][0]["text"] == expected
+
+
+@pytest.mark.parametrize("preset", ["", "a" * 32])
+def test_uncertain_cues_continue_without_borrowing_a_voice(video, monkeypatch, tmp_path, preset, caplog):
+    service = _use(monkeypatch, _Answer(200, content=_streamed_wav()), voice_id=preset)
+    video["speaker_id"] = ["A", "B", None]
+    AudioSegment.silent(duration=1500).export(tmp_path / "refers/2.wav", format="wav").close()
+    for number in [2, 4, 1]:
+        output = tmp_path / f"out{number}.wav"
+        fish.fish_audio_tts("translated", output, number, video)
+        assert output.read_bytes()[:4] == b"RIFF"
+    assert len(service.calls) == 3
+    for call in service.calls[:2]:
+        assert "references" not in call["body"]
+        assert call["body"].get("reference_id", "") == preset
+    assert "Cue 2" in caplog.text and "Cue 4" in caplog.text
+    assert service.calls[2]["body"]["references"][0]["text"] == "First line."
+
+
+def test_fast_exchange_keeps_asr_speaker_boundary(monkeypatch, tmp_path):
+    from core import _8_1_audio_task as tasks
+    from core.utils import dub_speakers
+    words = tmp_path / "words.xlsx"
+    pd.DataFrame(dict(start=[0, .4, .8, .9], end=[.4, .8, 1, 1.1],
+                      speaker_id=["a", "b", "a", "b"])).to_excel(words, index=False)
+    monkeypatch.setattr(dub_speakers, "_2_CLEANED_CHUNKS", words)
+    cue = tmp_path / "ex.srt"
+    cue.write_text("1\n00:00:00,000 --> 00:00:00,400\nhello\n\n"
+                   "2\n00:00:00,400 --> 00:00:00,800\nhi\n\n"
+                   "3\n00:00:00,800 --> 00:00:01,100\ntogether\n")
+    monkeypatch.setattr(tasks, "TRANS_SUBS_FOR_AUDIO_FILE", cue)
+    monkeypatch.setattr(tasks, "SRC_SUBS_FOR_AUDIO_FILE", cue)
+    monkeypatch.setattr(tasks, "load_key", {"tts_method": "fish_audio", "min_subtitle_duration": 1}.get)
+    monkeypatch.setattr(tasks, "load_key_or", lambda key, default: default)
+    result = tasks.process_srt()
+    assert list(result.speaker_id[:2]) == ["a", "b"]
+    assert pd.isna(result.speaker_id.iloc[2])
+
+
+def test_transcript_can_disambiguate_a_target_but_overlap_is_never_a_reference(video):
+    from core.utils.dub_speakers import _identify
+    active = pd.DataFrame({"speaker_id": ["A", "B", "A"], "text": ["First", "yes", "line"]})
+    speaker, clean = _identify(active, "First line.")
+    assert speaker == "A" and not clean
+    video["speaker_id"] = [speaker, "B", "A"]
+    video["reference_clean"] = [clean, True, True]
+    assert fish.stable_reference(video, 1)[1] == "Third line."
+    assert _identify(active, "First line. yes") == (None, False)
+    assert _identify(active.assign(text=["yes", "yes", ""]), "yes") == (None, False)
+
+
+def test_one_short_clean_clip_beats_a_foreign_or_mixed_voice(video, tmp_path):
+    video["speaker_id"] = ["A", "B", "A"]
+    video["reference_clean"] = [True, True, False]
+    clip = Sine(440, sample_rate=16000).to_audio_segment(duration=350)
+    clip.export(tmp_path / "refers/1.wav", format="wav").close()
+    data, text = fish.stable_reference(video, 4)
+    assert text == "First line."
+    assert _seconds(data, tmp_path) == pytest.approx(.35)
+
+
+def test_inferred_targets_cannot_contaminate_clean_voice(video, tmp_path, monkeypatch):
+    from core.utils import dub_speakers
+    path = tmp_path / "words.xlsx"
+    pd.DataFrame(dict(start=[0, 1, 1.8, 3], end=[1, 1.8, 2, 4],
+                      speaker_id=["A", "A", "B", "A"])).to_excel(path, index=False)
+    monkeypatch.setattr(dub_speakers, "_2_CLEANED_CHUNKS", path)
+    video["start_time"] = ["00:00:00", "00:00:01", "00:00:02"]
+    video["end_time"] = ["00:00:01", "00:00:02", "00:00:03"]
+    dub_speakers.label_cues(video)
+    assert video.speaker_method.tolist() == ["single", "dominant", "unknown"]
+    assert video.reference_clean.tolist() == [True, False, False]
+    assert fish.stable_reference(video, 2)[1] == "First line."
+
+
+@pytest.mark.parametrize("next_voice, end, expected", [("A", 2, "A"), ("B", 2, None), ("A", 6, None)])
+def test_only_nearby_agreeing_neighbors_fill_a_gap(next_voice, end, expected):
+    from core.utils.dub_speakers import _estimate
+    words = pd.DataFrame(dict(start=[0, end], end=[1, end + 1], speaker_id=["A", next_voice]))
+    assert _estimate(words, words.iloc[:0], 1, 2)[0] == expected

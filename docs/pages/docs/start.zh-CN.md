@@ -27,6 +27,7 @@ VideoLingo提供了多种 tts 接入方式，以下是对比（如不使用配�
 | 🎙️ OpenAI TTS | [OpenLux](https://www.openlux.ai/register?aff=wKYu) | 情感真实 | 中文听起来像外国人 | 😕 | 🤩 |
 | 🎙️ Fish Audio | [Fish Audio](https://fish.audio) | 克隆视频里的声音，也可以用 fish.audio 上的任意音色 | API 需付费 | 🤩 | 😃 |
 | 🎙️ SiliconFlow FishTTS | [硅基流动](https://cloud.siliconflow.cn/i/ttKDEsxE) | 语音克隆 | 克隆效果不稳定 | 😃 | 😃 |
+| 🗣️ ModelBest VoxCPM | ModelBest | 多语言、逐字稿引导的声音克隆 | 需要付费云端 API | 🤩 | 🤩 |
 | Edge TTS | 在线服务 | 此适配器无需单独 API 密钥 | 需要联网 | — | — |
 | 🗣️ GPT-SoVITS | 本地 | 最强语音克隆 | 只支持中英文，需要本地训练推理，配置麻烦 | 🏆 | 🚫 |
 
@@ -34,6 +35,7 @@ VideoLingo提供了多种 tts 接入方式，以下是对比（如不使用配�
 - OpenAI TTS 使用 [OpenLux](https://www.openlux.ai/register?aff=wKYu)，和 LLM 用同一个 key 即可。其他兼容 OpenAI 语音接口的服务，可以在 `config.yaml` 里修改 `openai_tts.base_url` 和 `openai_tts.model`；
 - Fish Audio 请在 [fish.audio](https://fish.audio/app/api-keys/) 获取 key。API 按用量计费，账户里需要有余额，克隆不另外收费；
 - F5-TTS 仅支持 [302AI](https://gpt302.saaslink.net/C2oHR9)，克隆视频里的声音；
+- ModelBest VoxCPM 需要在侧栏填写 API Key。模型 ID 默认使用已验证的 `VoxCPM2`，也可手动修改为账号下其他具备 `speech_synthesis` 能力的模型。平台目前没有暴露 VoxCPM 音色列表，适配器固定使用协议要求的 `default`。可选择 **默认音色**（只发送文本）、**音色克隆**（发送 `ref_audio`，不要求逐字稿）或 **高保真克隆**（额外发送 `prompt_audio` 与 `prompt_text`）。音色克隆模式支持在侧栏上传一段参考音频并用于整段视频；高保真模式还会显示与该音频逐字对应的原文输入框。未上传时，优先使用当前句的干净原声。如果这段录音不可用，只在有说话人标签时尝试同一人的其他干净片段，高保真模式同时使用该片段的原文。仍无合适参考时，仅该句使用默认音色。
 > 自定义 TTS 适配器位于 `core/tts_backend/custom_tts.py`。
 
 <details>
@@ -176,7 +178,7 @@ uv run start.py
 - **异常输出检测**：如果某个窗口的结果是同一短语循环重复，或明显少于检测片段听到的内容，会先切成 60 秒的小窗重试；仍然异常时直接报错，提示明确选择识别语言，而不会把残缺的结果交给后续步骤。手动指定语言时，如果某个窗口的文字异常稀少（每秒不到 2 个字母/数字），会额外用 auto 检测几段片段；片段听到的内容远多于转写结果时同样会报错；如果检测片段听出的是另一种语言，会直接报错提示「所选识别语言可能与音频不符，请改用 auto 或切换模型大小」，不会把换了语言的重试结果交给后续步骤。转写文字的书写系统与所选语言明显不符时（例如选了英文或中文却输出韩文，选了日文却几乎没有假名）也会报同样的错误，这个检查只看文字，不增加识别时间，每个窗口转写完就会检查，第一个窗口不符就会停止。静音和纯音乐不会触发报错。
 - **已知限制**：同为拉丁字母的语言之间选错（例如英文视频选了西班牙语）无法自动检测。模型可能把部分窗口直接**翻译**成所选语言，而不是按原话转写，结果会半是原文半是译文。请优先使用 `Auto`，或在处理前确认识别语言设置正确。
 - 识别结果缓存区分后端、模型大小和引擎，切换任一项都会重新识别。
-- WhisperX 不是安装器选项。若要使用（包括中文 Belle 模型），请自行安装依赖，见 [WhisperX（手动安装）](whisperx-manual.zh-CN.md)。
+- **WhisperX（可选）**：首次安装时会询问是否加装。以后要加装或更新，请关闭 VideoLingo，运行 `uv run start.py --whisperx`。在“本地识别后端”中选择它，并可在那里选模型。仅支持 Windows 和 Linux，见 [WhisperX（可选）](whisperx-manual.zh-CN.md)。
 - 也可以使用官方 Docker 镜像 `qwenllm/qwen3-asr` 单独部署 Qwen3-ASR 服务，但 VideoLingo 目前不直接调用它。
 
 <a id="audiocpp-engine"></a>
@@ -207,6 +209,14 @@ uv run start.py
 
 Azure MAI 使用快速转写 API；OpenRouter 使用[专用音频转写 API](https://openrouter.ai/docs/guides/overview/multimodal/stt) 和 `microsoft/mai-transcribe-2` 模型。两种方式都请求清理后的文本及词级时间戳。OpenRouter 会将音频拆为约两分钟的片段，以适应处理超时限制。音频会发送到选定的云服务商，可能产生费用。Azure MAI-Transcribe-2 目前为无 SLA 的公开预览；请确认资源区域支持该模型。缓存会区分服务商及 API 版本，但不包含密钥或 Azure 区域。[#618 的贡献者评测](https://github.com/Huanshere/VideoLingo/pull/618)比较的是 MAI 与 WhisperX，尚未比较当前默认的 Qwen3-ASR。
 
+### 大模型用量限制
+
+以下设置只能在 `config.yaml` 中修改：
+
+- `api.max_total_tokens`：当前视频用掉这么多 token 后，任务会报错停止。默认 `0`，表示不限制。已经发出的请求会继续完成，所以最终用量可能略高于上限。已完成的回复有缓存，调高上限后重新运行即可继续。各步骤的用量记录在 `output/gpt_log/usage.json`。如果服务商不返回 token 用量，这个上限不起作用。
+- `api.thinking`：`disabled`（默认）或 `enabled`，只发送给 DeepSeek 官方 API。V4 默认开启思考，会消耗更多 token。
+- `whisper.max_repetition_cycles`：同一个词或不超过 4 个词的短语连续重复达到这个次数时，在调用大模型前停止。默认 `0`，表示关闭，因为笑声或口号也可能连续重复。
+
 <a id="storage"></a>
 ### 文件存放位置
 
@@ -231,7 +241,7 @@ Azure MAI 使用快速转写 API；OpenRouter 使用[专用音频转写 API](htt
 
 - 安装与 NVIDIA 显卡兼容的驱动。`nvidia-smi` 显示的是驱动支持的 CUDA 版本，不是已安装的 Toolkit 版本。
 - 主机安装器在驱动报告 >=12.8 时选择 PyTorch `cu128`，否则在检测到 NVIDIA 时选择 `cu126`。无法读取支持版本时也回退到 cu126，但这不保证旧驱动一定兼容。没有 NVIDIA 则选择 CPU 包，已有兼容包可能直接复用。
-- 默认的 Qwen3-ASR 通过 PyTorch 运行，使用 PyTorch 安装包自带的 CUDA 运行库，不需要另外安装 cuBLAS/cuDNN。自行安装的 WhisperX 需要 CUDA 12 cuBLAS 和 cuDNN 9，见 [WhisperX（手动安装）](whisperx-manual.zh-CN.md#cuda-runtime)。
+- 默认的 Qwen3-ASR 通过 PyTorch 运行，使用 PyTorch 安装包自带的 CUDA 运行库，不需要另外安装 cuBLAS/cuDNN。WhisperX 需要 CUDA 12 cuBLAS 和 cuDNN 9，见 [WhisperX（可选）](whisperx-manual.zh-CN.md#cuda-runtime)。
 
 安装器选择的是 Python 包，不会安装系统 CUDA Toolkit。支持 CUDA 13 的新驱动不代表本项目需要 CUDA 13 的 Python 包。
 
@@ -256,8 +266,14 @@ Excel 批处理已由本地 HTTP API 替代，与 Streamlit 共用处理流程�
 
 6. **macOS 安装时报 mlx 无法解析 / 没有可用的安装包**：mlx 只提供 macOS 14 及以上的 Apple Silicon 安装包，请先升级系统。
 
-7. **WhisperX 相关报错**（`cublas64_12.dll not found`、段错误、`Weights only load failed`、TorchCodec 等）：只在选择了 WhisperX 后端时出现，见 [WhisperX（手动安装）](whisperx-manual.zh-CN.md#common-errors)。
+7. **WhisperX 相关报错**（`cublas64_12.dll not found`、段错误、`Weights only load failed`、TorchCodec 等）：只在选择了 WhisperX 后端时出现，见 [WhisperX（可选）](whisperx-manual.zh-CN.md#common-errors)。
 
 8. **spaCy 模型缺失**：VideoLingo 首次用到模型时通常会自动下载。检查网络连接，再重试这一步。
 
 9. **Torch 组件版本不一致**：关闭 VideoLingo 后重新启动即可修复：Windows 双击 `OneKeyStart.bat`，源码安装运行 `uv run start.py`。Intel Mac 使用 Torch/torchaudio 2.2.2、torchvision 0.17.2；其他平台使用 2.8.0、0.23.0。三者需要匹配。Intel Mac 不会自动安装 Demucs。
+
+### OpenRouter 语音预设
+
+如需使用可选的 OpenRouter TTS，请在配音设置中选择 **OpenRouter**，并输入 OpenRouter API 密钥。文本会发送给 OpenRouter，可能产生费用。根据 [OpenRouter TTS 文档](https://openrouter.ai/docs/guides/overview/multimodal/tts)，Gemini TTS 支持 WAV 格式。该预设使用 `google/gemini-2.5-flash-tts` 模型和 `Kore` 音色，通过 `https://openrouter.ai/api/v1/audio/speech` 输出 WAV 音频。可用性和价格由 OpenRouter 决定；本项目尚未对这项集成做过实际联网验证。
+
+手动配置时，请设置 `tts_method: openai_tts`、`openai_tts.provider: openrouter`，并填写 `openai_tts.openrouter_api_key`。OpenRouter 密钥与 `openai_tts.api_key` 分开填写；`base_url`、`model` 和 `voice` 是 OpenLux/自定义服务的旧配置，不会覆盖这个预设。仅支持 Kore 音色。要切回 OpenLux，可在界面中选择它，或设置 `provider: openlux`。如果旧的 `base_url` 里填的是 OpenRouter 地址，程序会拒绝该配置，以免把旧密钥发送给 OpenRouter。

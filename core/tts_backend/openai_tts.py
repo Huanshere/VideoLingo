@@ -56,7 +56,7 @@ def openai_tts(text, save_path):
     speech_file_path.parent.mkdir(parents=True, exist_ok=True)
 
     use_preset = base_url == OPENROUTER_BASE_URL
-    request_options = {"allow_redirects": False, "timeout": 75} if use_preset else {}
+    request_options = {"allow_redirects": False, "timeout": 75} if use_preset else {"timeout": 180}
     response = requests.post(f"{base_url}/audio/speech", headers=headers, json=payload, **request_options)
 
     if use_preset:

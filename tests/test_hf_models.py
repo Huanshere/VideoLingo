@@ -151,3 +151,21 @@ def test_only_official_hub_receives_credentials(tmp_path, monkeypatch, source, o
     assert any(path.startswith("/api/") for path, _ in requests)
     assert any(path.endswith("/config.json") for path, _ in requests)
     assert any(authenticated for _, authenticated in requests) == official
+
+
+def test_cached_model_without_repository_metadata(tmp_path, monkeypatch):
+    from huggingface_hub import constants
+
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(tmp_path))
+    repo = tmp_path / "models--Qwen--demo"
+    revision = "a" * 40
+    for directory in ("refs", "trees", "snapshots"):
+        (repo / directory).mkdir(parents=True)
+    (repo / "refs/main").write_text(revision)
+    names = ["config.json", "model.safetensors", ".gitattributes", "README.md", "onnx/model.onnx", "pytorch_model.bin"]
+    tree = {"format_version": 1, "files": {name: {"size": 1, "blob_id": "b" * 40} for name in names}}
+    (repo / "trees" / f"{revision}.json").write_text(json.dumps(tree))
+    folder = _snapshot(repo / "snapshots" / revision, "config.json", "model.safetensors")
+    assert models.cached_model("Qwen/demo") == str(folder)
+    (folder / "model.safetensors").unlink()
+    assert models.cached_model("Qwen/demo") is None
