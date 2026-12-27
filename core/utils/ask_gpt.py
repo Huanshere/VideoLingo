@@ -11,6 +11,7 @@ from threading import Lock
 from urllib.parse import urlparse
 import json_repair
 from openai import OpenAI
+from core.task_runner import TaskRunner
 from core.utils.config_utils import load_key, load_key_or
 from core.utils.openrouter import openrouter_headers
 from rich import print as rprint
@@ -246,7 +247,8 @@ def normalize_base_url(base_url):
 def _client(api_key, base_url):
     """One client per service: requests share its open connections."""
     headers = openrouter_headers(base_url)
-    return OpenAI(api_key=api_key, base_url=base_url, **({"default_headers": headers} if headers else {}))
+    # Only the outer retry loop checks for Stop and the current token budget.
+    return OpenAI(api_key=api_key, base_url=base_url, max_retries=0, **({"default_headers": headers} if headers else {}))
 
 def get_client():
     return _client(get_api_key(), normalize_base_url(load_key("api.base_url")))
@@ -306,7 +308,9 @@ def ask_gpt(prompt, resp_type=None, valid_def=None, log_title="default", *, use_
     extra_body = _deepseek_extra_body(normalize_base_url(load_key("api.base_url")))
     if extra_body:
         params['extra_body'] = extra_body
-    resp_raw = get_client().chat.completions.create(**params)
+    client = get_client()
+    TaskRunner.check_cancel()
+    resp_raw = client.chat.completions.create(**params)
     try:
         usage = _record_usage(getattr(resp_raw, 'usage', None), log_title) if use_cache else None
     except (OSError, ValueError) as e:

@@ -374,7 +374,8 @@ def _check_api(monkeypatch, tmp_path, outcome, key="sk-test"):
               "api.model": "test-model", "api.llm_support_json": False}
     seen = {}
 
-    def fake_openai(api_key, base_url):
+    def fake_openai(api_key, base_url, *, max_retries):
+        assert max_retries == 0
         seen.update(api_key=api_key, base_url=base_url)
         return SimpleNamespace(chat=SimpleNamespace(completions=completions))
 

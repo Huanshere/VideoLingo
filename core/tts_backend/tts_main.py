@@ -2,7 +2,6 @@ import os
 import re
 from pydub import AudioSegment
 
-from core.task_runner import StopTask
 from core.asr_backend.audio_preprocess import get_audio_duration
 from core.tts_backend.gpt_sovits_tts import gpt_sovits_tts_for_videolingo
 from core.tts_backend.sf_fishtts import siliconflow_fish_tts_for_videolingo
@@ -82,7 +81,7 @@ def tts_main(text, save_as, number, task_df):
         except StopTask:
             raise
         except Exception as e:
-            if isinstance(e, (StopTask, NotImplementedError)):  # stopped, or Custom TTS without code
+            if isinstance(e, NotImplementedError):
                 raise
             if attempt == max_retries - 1:
                 raise Exception(f"Failed to generate audio after {max_retries} attempts: {str(e)}")

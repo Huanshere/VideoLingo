@@ -22,6 +22,7 @@ def except_handler(error_msg, retry=0, delay=1, default_return=None):
                 except StopTask:
                     raise
                 except Exception as e:
+                    TaskRunner.check_cancel()
                     last_exception = e
                     rprint(f"[red]{error_msg}: {e}, retry: {i+1}/{retry}[/red]")
                     if i == retry:
