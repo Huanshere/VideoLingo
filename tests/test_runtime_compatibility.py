@@ -67,12 +67,13 @@ def test_sovits_network_failure_is_not_ready(monkeypatch):
     assert ready() is False
 
 
-@pytest.mark.parametrize('mode', ['global', 'project', 'missing', 'partial', 'direct'])
+@pytest.mark.parametrize('mode', ['global', 'project', 'repo_leaf', 'missing', 'partial', 'direct'])
 def test_cache_resolution_offline_first(tmp_path, monkeypatch, mode):
     namespace = functions('core/asr_backend/whisperX_local.py',
                           ['_complete_model_directory', 'resolve_whisper_model'],
                           {'Path': Path, 'rprint': lambda *a: None})
-    complete = tmp_path / ('project/large-v3' if mode == 'direct' else 'snapshot')
+    complete = tmp_path / ('project/large-v3' if mode == 'direct' else
+                           'project/whisper-new' if mode == 'repo_leaf' else 'snapshot')
     complete.mkdir(parents=True)
     for name in ('model.bin', 'config.json', 'tokenizer.json'):
         (complete / name).write_bytes(b'fixture')
@@ -90,7 +91,8 @@ def test_cache_resolution_offline_first(tmp_path, monkeypatch, mode):
     module = types.ModuleType('faster_whisper.utils')
     module.download_model = download
     monkeypatch.setitem(sys.modules, 'faster_whisper.utils', module)
-    result = namespace['resolve_whisper_model']('large-v3', tmp_path / 'project')
+    requested = 'someone/whisper-new' if mode == 'repo_leaf' else 'large-v3'
+    result = namespace['resolve_whisper_model'](requested, tmp_path / 'project')
     assert Path(result) == complete
     assert sum(not c.get('local_files_only', False) for c in calls) == (mode == 'missing')
     if mode == 'direct': assert not calls

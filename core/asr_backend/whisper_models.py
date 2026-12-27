@@ -11,6 +11,8 @@ import requests
 SYSTRAN = "Systran/faster-whisper-"
 # Names that faster-whisper resolves itself, best first.
 BUILT_IN_MODELS = ("large-v3", "large-v2", "medium", "small", "base", "tiny")
+# faster_whisper.utils.download_model rejects a name without "/" unless it is in its own table.
+SHORT_NAMES = frozenset((*BUILT_IN_MODELS, "large-v1", "medium.en", "small.en", "base.en", "tiny.en"))
 REQUIRED_FILES = {"config.json", "model.bin", "tokenizer.json"}
 SEARCHES = (
     {"author": "Systran", "search": "whisper"},
@@ -39,7 +41,9 @@ def fetch_models(timeout=15):
         for model in response.json():
             files = {item.get("rfilename") for item in model.get("siblings") or []}
             if REQUIRED_FILES <= files and "whisper" in model["id"].lower():
-                downloads[model["id"].removeprefix(SYSTRAN)] = model.get("downloads") or 0
+                short = model["id"].removeprefix(SYSTRAN)
+                name = short if short in SHORT_NAMES else model["id"]
+                downloads[name] = model.get("downloads") or 0
     return sorted(downloads, key=downloads.get, reverse=True)
 
 

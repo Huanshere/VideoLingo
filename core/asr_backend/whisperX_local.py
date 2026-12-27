@@ -52,7 +52,8 @@ def resolve_whisper_model(model_name, model_dir):
 
     explicit = Path(model_name)
     project = Path(model_dir) / model_name
-    for directory in (explicit, project):
+    by_repo_name = Path(model_dir) / Path(model_name).name
+    for directory in dict.fromkeys((explicit, project, by_repo_name)):
         if directory.is_dir():
             if not _complete_model_directory(directory):
                 raise ValueError(

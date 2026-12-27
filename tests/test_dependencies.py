@@ -390,6 +390,9 @@ def test_start_passes_the_whisperx_choice_on(monkeypatch, tmp_path, existing, fl
     assert calls[-1][1:] == ['-m', 'streamlit', 'run', 'st.py']
     install = [cmd for cmd in calls if 'setup_env.py' in cmd or 'installer.py' in cmd]
     assert [cmd[-len(expected):] for cmd in install] == [expected] if expected else not install
+    monkeypatch.setattr(start.sys, 'argv', ['start.py', '--check', '--whisperx'])
+    with pytest.raises(SystemExit):
+        start.main()
 
 
 def test_whisperx_model_list(monkeypatch):
@@ -397,7 +400,8 @@ def test_whisperx_model_list(monkeypatch):
 
     files = [{'rfilename': name} for name in ('config.json', 'model.bin', 'tokenizer.json')]
     pages = iter([
-        [{'id': 'Systran/faster-whisper-large-v4', 'downloads': 5, 'siblings': files}],
+        [{'id': 'Systran/faster-whisper-large-v4', 'downloads': 5, 'siblings': files},
+         {'id': 'Systran/faster-whisper-small.en', 'downloads': 4, 'siblings': files}],
         [{'id': 'someone/whisper-hindi-ct2', 'downloads': 9, 'siblings': files},
          {'id': 'someone/whisper-large-v3-turbo-ct2', 'downloads': 8, 'siblings': files},
          {'id': 'someone/whisper-incomplete', 'downloads': 7, 'siblings': files[:1]}],
@@ -411,10 +415,12 @@ def test_whisperx_model_list(monkeypatch):
     monkeypatch.setenv('HF_ENDPOINT', 'https://mirror.example/')
     monkeypatch.setattr(models.requests, 'get', lambda url, **kwargs: urls.append(url) or Response())
     found = models.fetch_models()
-    assert found == ['someone/whisper-hindi-ct2', 'someone/whisper-large-v3-turbo-ct2', 'large-v4']
+    # Unknown Systran releases keep their repo id so faster_whisper.download_model accepts them.
+    assert found == ['someone/whisper-hindi-ct2', 'someone/whisper-large-v3-turbo-ct2',
+                     'Systran/faster-whisper-large-v4', 'small.en']
     assert set(urls) == {'https://mirror.example/api/models'}
-    options = models.model_options('large-v3', 'de', [*found, 'distil-large-v3', 'small.en'])
-    assert options[0] == 'large-v3' and {'large-v4', 'someone/whisper-hindi-ct2'} <= set(options)
+    options = models.model_options('large-v3', 'de', [*found, 'distil-large-v3'])
+    assert options[0] == 'large-v3' and {'Systran/faster-whisper-large-v4', 'someone/whisper-hindi-ct2'} <= set(options)
     assert not [name for name in options if 'turbo' in name or models.english_only(name)]
     assert 'small.en' in models.model_options('large-v3', 'en', ['small.en'])
     assert models.model_options('large-v3-turbo', 'de')[0] == 'large-v3-turbo'  # a configured model stays

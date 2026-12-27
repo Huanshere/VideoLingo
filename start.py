@@ -47,6 +47,8 @@ def main() -> int:
     parser.add_argument("--whisperx", action="store_true",
                         help="install or update the optional WhisperX backend, then start")
     args = parser.parse_args()
+    if args.check and args.whisperx:
+        parser.error("argument --whisperx: not allowed with argument --check")
 
     candidates = [(venv, venv / PYTHON_RELATIVE) for venv in (SHARED_VENV, LOCAL_VENV)]
     selected = next(((venv, exe) for venv, exe in candidates if is_python_312(exe)), None)
