@@ -3,6 +3,9 @@ import glob
 import json
 import re
 import subprocess
+import time
+from pathlib import Path
+import package_manager
 from core.utils import *
 from rich.markup import escape
 
@@ -29,8 +32,14 @@ def input_destination(filename, save_path='output'):
     return os.path.join(save_path, name), kind
 
 def update_ytdlp():
+    """Sites change often, so look for a new yt-dlp, but at most once a day."""
+    checked = Path(sys.prefix) / ".yt-dlp-checked"
     try:
-        subprocess.check_call([sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp"])
+        if checked.exists() and time.time() - checked.stat().st_mtime < 24 * 3600:
+            from yt_dlp import YoutubeDL
+            return YoutubeDL
+        package_manager.install(["yt-dlp"], upgrade=True, index=package_manager.load_sources().get("PyPI"))
+        checked.touch()
         if 'yt_dlp' in sys.modules:
             del sys.modules['yt_dlp']
         rprint("[green]yt-dlp updated[/green]")

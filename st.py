@@ -1,16 +1,7 @@
 import os, sys, time
 
-
-def _configure_utf8_console():
-    """Allow Rich and task threads to print Unicode on Windows."""
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
-
-
-_configure_utf8_console()
-
-from runtime_libraries import configure_ffmpeg
+from runtime_libraries import configure_ffmpeg, configure_utf8_console
+configure_utf8_console()
 configure_ffmpeg(required=True)
 
 import streamlit as st

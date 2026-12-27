@@ -10,8 +10,6 @@ opencv-python>=4.11,<6
 openpyxl>=3.1.5,<4
 pandas>=2.2.3,<4
 pydub>=0.25.1,<0.26
-# Setup fetches the platform's FFmpeg + ffprobe automatically; no system install.
-static-ffmpeg==3.0
 PyYAML>=6.0.3,<7
 requests>=2.32.5,<3
 # Fish Audio sends the reference audio of a voice clone as MessagePack
@@ -23,7 +21,6 @@ streamlit>=1.49.1,<2
 yt-dlp>=2026.6.9
 json-repair>=0.58.6,<1
 ruamel.yaml>=0.19.1,<0.20
-InquirerPy>=0.3.4,<0.4
 # Built-in subtitle typesetting (core/utils/typeset.py): HarfBuzz measures every line in the
 # font it is drawn in, BudouX breaks Chinese, Japanese and Thai between words, fontTools cuts the
 # Chinese and Japanese faces fetched on first use down to one weight.
