@@ -112,8 +112,8 @@ def test_default_pipeline_download_failure_falls_back(monkeypatch):
 def test_configured_pipeline_download_failure_still_fails():
     # A model the user configured (or the stock ones: en, zh, ja, ...) must not silently degrade.
     with _source("en"), patch.object(nlp_loader.spacy, "load", side_effect=OSError("missing")), \
-            patch.object(nlp_loader, "download", side_effect=RuntimeError("offline")):
-        with pytest.raises(RuntimeError, match="offline"):
+            patch.object(nlp_loader, "download", side_effect=SystemExit(1)):
+        with pytest.raises(RuntimeError, match="en_core_web_md could not be downloaded"):
             nlp_loader.init_nlp()
 
 

@@ -54,7 +54,7 @@ def raw_audio_settings():
         raise ValueError('audio.raw_sample_rate must be at least 16000 Hz for speech recognition')
     return sample_rate, bitrate
 
-def _raw_audio_command(input_file: str):
+def _raw_audio_command(input_file: str, output_file: str):
     sample_rate, bitrate = raw_audio_settings()
     if _ffmpeg_has_encoder('libmp3lame'):
         return [
@@ -63,7 +63,7 @@ def _raw_audio_command(input_file: str):
             '-af', 'aresample=async=1:first_pts=0',
             '-c:a', 'libmp3lame', '-b:a', bitrate,
             '-ar', str(sample_rate), '-ac', '1',
-            '-metadata', 'encoding=UTF-8', _RAW_AUDIO_FILE
+            '-metadata', 'encoding=UTF-8', output_file
         ]
     # Fallback: conda-forge ffmpeg often lacks libmp3lame.
     # Output as WAV (PCM) which all ffmpeg builds support.
@@ -74,8 +74,18 @@ def _raw_audio_command(input_file: str):
         'ffmpeg', '-y', '-i', input_file, '-vn',
         '-af', 'aresample=async=1:first_pts=0',
         '-c:a', 'pcm_s16le', '-ar', str(sample_rate), '-ac', '1',
-        '-f', 'wav', _RAW_AUDIO_FILE
+        '-f', 'wav', output_file
     ]
+
+def _extract_raw_audio(input_file: str):
+    """An interrupted run must not leave half of the audio as raw.mp3: it would be transcribed and cached."""
+    pending = os.path.join(_AUDIO_DIR, 'raw.part.mp3')
+    try:
+        subprocess.run(_raw_audio_command(input_file, pending), check=True, stderr=subprocess.PIPE)
+        os.replace(pending, _RAW_AUDIO_FILE)
+    finally:
+        if os.path.exists(pending):
+            os.remove(pending)
 
 def normalize_audio_volume(audio_path, output_path, target_db = -20.0, format = "wav", peak_ceiling_db = -1.0):
     audio = AudioSegment.from_file(audio_path)
@@ -98,14 +108,14 @@ def convert_video_to_audio(video_file: str):
     os.makedirs(_AUDIO_DIR, exist_ok=True)
     if not os.path.exists(_RAW_AUDIO_FILE):
         rprint(f"[blue]🎬➡️🎵 Converting to high quality audio with FFmpeg ......[/blue]")
-        subprocess.run(_raw_audio_command(video_file), check=True, stderr=subprocess.PIPE)
+        _extract_raw_audio(video_file)
         rprint(f"[green]🎬➡️🎵 Converted <{video_file}> to <{_RAW_AUDIO_FILE}> with FFmpeg\n[/green]")
 
 def prepare_audio_for_asr(audio_file: str):
     os.makedirs(_AUDIO_DIR, exist_ok=True)
     if not os.path.exists(_RAW_AUDIO_FILE):
         rprint(f"[blue]🎵 Preparing uploaded audio for ASR with FFmpeg ......[/blue]")
-        subprocess.run(_raw_audio_command(audio_file), check=True, stderr=subprocess.PIPE)
+        _extract_raw_audio(audio_file)
         rprint(f"[green]🎵 Prepared <{audio_file}> as <{_RAW_AUDIO_FILE}>\n[/green]")
 
 def get_audio_duration(audio_file: str | os.PathLike) -> float:

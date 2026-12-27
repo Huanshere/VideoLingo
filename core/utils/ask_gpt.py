@@ -109,7 +109,7 @@ def get_api_key():
 def normalize_base_url(base_url):
     """Accept the forms people paste: with or without /v1, or the full chat completions URL."""
     base_url = str(base_url or "").strip()
-    if 'ark' in base_url:
+    if re.match(r'(https?://)?ark\.(cn-beijing\.)?volces\.com', base_url):  # not every URL with "ark" in it, such as Spark
         return "https://ark.cn-beijing.volces.com/api/v3" # huoshan base url
     base_url = re.sub(r'/chat/completions/?$', '', base_url.rstrip('/'))
     if 'v1' not in base_url and not re.search(r'/v\d+$', base_url):  # e.g. .../api/paas/v4

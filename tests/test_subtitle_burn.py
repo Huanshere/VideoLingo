@@ -210,6 +210,80 @@ def test_a_failure_of_every_filter_is_reported(workspace, monkeypatch):
         _burn(monkeypatch, ["vl_no_such_filter=a", "vl_no_such_filter=b"])
 
 
+def test_a_partial_video_is_not_published(workspace, monkeypatch):
+    from core import _1_ytdlp, _7_sub_into_vid as merge
+
+    class HalfWritten:
+        returncode = 1
+        def __init__(self, command): Path(command[-1]).write_bytes(b"half a video")
+        def wait(self): pass
+        def poll(self): return self.returncode
+
+    output = Path(merge.OUTPUT_VIDEO)
+    output.parent.mkdir(exist_ok=True)
+    for name in (merge.SRC_SRT, merge.TRANS_SRT):
+        Path(name).touch()
+    monkeypatch.setattr(_1_ytdlp, "is_audio_only_input", lambda: False)
+    monkeypatch.setattr(merge, "find_video_files", lambda: "output/source.mp4")
+    monkeypatch.setattr(merge, "load_key", {"burn_subtitles": True, "ffmpeg_gpu": False}.__getitem__)
+    monkeypatch.setattr(merge, "check_cancel", lambda: None)
+    monkeypatch.setattr(merge, "get_subtitle_filter_candidates", lambda *args: ["null"])
+    monkeypatch.setattr(merge.subprocess, "Popen", HalfWritten)
+    before = set(output.parent.iterdir())
+    with pytest.raises(subprocess.CalledProcessError):
+        merge.merge_subtitles_to_video()
+    assert set(output.parent.iterdir()) == before and not output.exists()
+
+
+def test_a_stopped_burn_leaves_no_folder_behind(workspace, monkeypatch):
+    import sys
+    from core import _1_ytdlp, _7_sub_into_vid as merge
+
+    class Burning(subprocess.Popen):
+        """A real process that keeps the partial video open, as ffmpeg does."""
+        interrupted = False
+        def __init__(self, command):
+            hold = "import sys, time; f = open(sys.argv[1], 'wb'); print(flush=True); time.sleep(60)"
+            super().__init__([sys.executable, "-c", hold, command[-1]], stdout=subprocess.PIPE)
+            self.stdout.readline()
+        def wait(self, timeout=None):
+            if not self.interrupted:
+                self.interrupted = True
+                raise KeyboardInterrupt
+            return super().wait(timeout)
+
+    output = Path(merge.OUTPUT_VIDEO)
+    for name in (merge.SRC_SRT, merge.TRANS_SRT):
+        Path(name).touch()
+    monkeypatch.setattr(_1_ytdlp, "is_audio_only_input", lambda: False)
+    monkeypatch.setattr(merge, "find_video_files", lambda: "output/source.mp4")
+    monkeypatch.setattr(merge, "load_key", {"burn_subtitles": True, "ffmpeg_gpu": False}.__getitem__)
+    monkeypatch.setattr(merge, "get_subtitle_filter_candidates", lambda *args: ["null"])
+    monkeypatch.setattr(merge.subprocess, "Popen", Burning)
+    before = set(output.parent.iterdir())
+    with pytest.raises(KeyboardInterrupt):
+        merge.merge_subtitles_to_video()
+    assert set(output.parent.iterdir()) == before
+
+
+def test_a_failed_placeholder_keeps_the_previous_video(workspace, monkeypatch):
+    from core import _1_ytdlp, _7_sub_into_vid as merge
+
+    class Unopened:
+        def __init__(self, path, *args): Path(path).touch()
+        def isOpened(self): return False
+
+    output = Path(merge.OUTPUT_VIDEO)
+    output.write_bytes(b"previous")
+    monkeypatch.setattr(_1_ytdlp, "is_audio_only_input", lambda: False)
+    monkeypatch.setattr(merge, "find_video_files", lambda: "output/source.mp4")
+    monkeypatch.setattr(merge, "load_key", {"burn_subtitles": False}.__getitem__)
+    monkeypatch.setattr(merge.cv2, "VideoWriter", Unopened)
+    with pytest.raises(RuntimeError, match="placeholder"):
+        merge.merge_subtitles_to_video()
+    assert output.read_bytes() == b"previous"
+
+
 def test_the_typeset_subtitles_are_burnt_with_real_ffmpeg(workspace, monkeypatch):
     _typesetter()
     if not shutil.which("ffmpeg"):

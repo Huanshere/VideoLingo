@@ -77,8 +77,8 @@ The file is kept in `output/input/`.
 
 Output files are also available directly in `output/`. File downloads only serve top-level
 files inside this directory. `/archive` runs in the background: wait for completion before
-preparing the next video. It retains the existing history behavior (same-name archives may
-be overwritten); move results elsewhere first if you want to keep multiple versions.
+preparing the next video. Another archive with the same name gets its own numbered folder, such as
+`history/talk (2)`.
 
 ## Serial processing, retries and stopping
 

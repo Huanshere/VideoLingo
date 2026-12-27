@@ -1,13 +1,16 @@
 import http.client
 import json
 import os
+from threading import Lock
 import requests
 from pydub import AudioSegment
 from core.asr_backend.audio_preprocess import normalize_audio_volume
 from core.utils import *
 from core.utils.models import *
 
-UPLOADED_REFER_URL = None
+TIMEOUT = 180
+UPLOADED_REFER = (None, None)  # (reference clips of the video, URL of the uploaded reference)
+UPLOAD_LOCK = Lock()
 
 def upload_file_to_302(file_path):
     API_KEY = load_key("f5tts.302_api")
@@ -16,7 +19,7 @@ def upload_file_to_302(file_path):
     files = [('file', (os.path.basename(file_path), open(file_path, 'rb'), 'application/octet-stream'))]
     headers = {'Authorization': f'Bearer {API_KEY}'}
     
-    response = requests.request("POST", url, headers=headers, data={}, files=files)
+    response = requests.request("POST", url, headers=headers, data={}, files=files, timeout=TIMEOUT)
     
     if response.status_code == 200:
         response_data = response.json()
@@ -26,7 +29,7 @@ def upload_file_to_302(file_path):
     return None
 
 def _f5_tts(text: str, refer_url: str, save_path: str) -> bool:
-    conn = http.client.HTTPSConnection("api.302.ai")
+    conn = http.client.HTTPSConnection("api.302.ai", timeout=TIMEOUT)
     payload = json.dumps({"gen_text": text, "ref_audio_url": refer_url, "model_type": "F5-TTS"})
     headers = {'Authorization': f'Bearer {load_key("f5tts.302_api")}', 'Content-Type': 'application/json'}
 
@@ -37,7 +40,7 @@ def _f5_tts(text: str, refer_url: str, save_path: str) -> bool:
     if "audio_url" in data and "url" in data["audio_url"]:
         # Download audio file
         audio_url = data["audio_url"]["url"]
-        audio_conn = http.client.HTTPSConnection("file.302.ai")
+        audio_conn = http.client.HTTPSConnection("file.302.ai", timeout=TIMEOUT)
         audio_conn.request("GET", audio_url.replace("https://file.302.ai", ""))
         audio_res = audio_conn.getresponse()
         
@@ -116,16 +119,26 @@ def _get_ref_audio(task_df, min_duration=8, max_duration=14.5) -> str:
     return combined_audio
 
 def f5_tts_for_videolingo(text: str, save_as: str, number: int, task_df):
-    global UPLOADED_REFER_URL
+    global UPLOADED_REFER
     
-    # Only process the reference audio if we haven't uploaded it yet
-    if UPLOADED_REFER_URL is None:
-        refer_path = _get_ref_audio(task_df)
-        normalized_refer_path = normalize_audio_volume(refer_path, f"{_AUDIO_REFERS_DIR}/refer_normalized.wav")
-        UPLOADED_REFER_URL = upload_file_to_302(normalized_refer_path)
-        rprint(f"[green]✅ Reference audio uploaded, URL cached for reuse")
-    
-    return _f5_tts(text=text, refer_url=UPLOADED_REFER_URL, save_path=save_as)
+    # Upload the reference audio once per video; the next video in the same process has another speaker
+    with UPLOAD_LOCK:  # lines are spoken in parallel
+        clips = [os.stat(f"{_AUDIO_REFERS_DIR}/{i}.wav") for i in task_df['number']]
+        refer = [(clip.st_mtime_ns, clip.st_size) for clip in clips]
+        if UPLOADED_REFER[0] != refer:
+            refer_path = _get_ref_audio(task_df)
+            if not refer_path:
+                raise ValueError("The reference audio for F5-TTS could not be prepared")
+            normalized_refer_path = normalize_audio_volume(refer_path, f"{_AUDIO_REFERS_DIR}/refer_normalized.wav")
+            url = upload_file_to_302(normalized_refer_path)
+            if not url:
+                raise ValueError("The reference audio could not be uploaded to 302.ai")
+            UPLOADED_REFER = (refer, url)
+            rprint(f"[green]✅ Reference audio uploaded, URL cached for reuse")
+        refer_url = UPLOADED_REFER[1]
+
+    check_cancel()
+    return _f5_tts(text=text, refer_url=refer_url, save_path=save_as)
 
 if __name__ == "__main__":
     test_refer_url = "https://file.302.ai/gpt/imgs/20250226/717e574dc8e440e3b6f8cb4b3acb40e0.mp3"
