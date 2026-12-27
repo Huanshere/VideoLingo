@@ -1,4 +1,4 @@
-from core.task_runner import StopTask
+from core.task_runner import NonRetryableError, StopTask
 
 import functools
 import time
