@@ -1,5 +1,7 @@
 import os
+import numpy as np
 import pandas as pd
+import soxr
 from pydub import AudioSegment
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskProgressColumn
 from rich.console import Console
@@ -52,10 +54,14 @@ def merge_audio_segments(audios, new_sub_times):
                 continue
 
             segment = AudioSegment.from_file(audio_file)
-            segment = segment.set_frame_rate(sample_rate).set_channels(1).set_sample_width(2)
+            segment = segment.set_channels(1).set_sample_width(2)
+            samples = np.frombuffer(segment.raw_data, dtype="<i2")
+            if segment.frame_rate != sample_rate and samples.size:
+                # Filter above Nyquist before downsampling to avoid audible aliases.
+                samples = soxr.resample(samples, segment.frame_rate, sample_rate)
             # Counted from the start, so rounding and lines of another length do not add up.
             merged.extend(bytes(max(0, round(start_time * sample_rate) * 2 - len(merged))))
-            merged.extend(segment.raw_data)
+            merged.extend(samples.tobytes())
 
     return AudioSegment(data=bytes(merged), sample_width=2, frame_rate=sample_rate, channels=1)
 

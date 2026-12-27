@@ -106,3 +106,15 @@ def test_duration_of_wav_files_needs_no_ffmpeg(monkeypatch, tmp_path):
     from pathlib import Path
     assert audio_preprocess.get_audio_duration(wav) == pytest.approx(1.234, abs=0.001)
     assert audio_preprocess.get_audio_duration(Path(wav)) == pytest.approx(1.234, abs=0.001)
+
+
+@pytest.mark.parametrize("rate", [24000, 44100, 48000])
+def test_downsampling_filters_out_of_band_tones(tmp_path, rate):
+    from core._11_merge_audio import merge_audio_segments
+
+    tone = tmp_path / "tone.wav"
+    Sine(10000, sample_rate=rate).to_audio_segment(duration=500, volume=-6).export(tone, format="wav").close()
+    merged = merge_audio_segments([tone], [(0, 0.5)])
+    assert merged.frame_rate == 16000 and len(merged) == 500
+    # Above Nyquist, 10 kHz would fold into a clearly audible 6 kHz tone.
+    assert merged[50:450].dBFS < -60
