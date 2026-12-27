@@ -1,0 +1,96 @@
+"""Find speech models in the Hugging Face cache, or download them from the source that works here.
+
+huggingface.co is blocked in mainland China. Without HF_ENDPOINT the faster of it and
+hf-mirror.com is tried first, then the other one.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from core.utils import check_cancel, rprint
+from network_check import measure_latency
+
+OFFICIAL = "https://huggingface.co"
+MIRROR = "https://hf-mirror.com"
+# The official source is used without comparing when it answers this fast (seconds).
+FAST_ENOUGH = 1.0
+
+# A process of its own: huggingface_hub reads its endpoint and transfer settings once, at import.
+DOWNLOAD = """
+import sys
+from huggingface_hub import HfApi, snapshot_download
+repo = sys.argv[1]
+files = [item.rfilename for item in HfApi().model_info(repo).siblings]
+ignored = ["*.h5", "*.msgpack", "*.onnx", "*.ot", "language_model/*", "onnx/*"]
+if any(name.endswith(".safetensors") for name in files):
+    ignored.append("pytorch_model*.bin")  # the same weights again
+snapshot_download(repo, ignore_patterns=ignored)
+"""
+
+
+def _has_weights(folder):
+    folder = Path(folder)
+    if not (folder / "config.json").is_file():
+        return False
+    for index in folder.glob("*.index.json"):
+        shards = set(json.loads(index.read_text(encoding="utf-8")).get("weight_map", {}).values())
+        return all((folder / shard).is_file() for shard in shards)
+    return any(path.is_file() and path.stat().st_size > 0
+               for pattern in ("*.safetensors", "*.bin") for path in folder.glob(pattern))
+
+
+def cached_model(repo_id):
+    """Folder of a completely downloaded model, or None."""
+    from huggingface_hub import snapshot_download
+    from huggingface_hub.errors import LocalEntryNotFoundError
+    try:
+        folder = snapshot_download(repo_id, local_files_only=True)
+    except LocalEntryNotFoundError:
+        return None
+    return folder if _has_weights(folder) else None
+
+
+def endpoints(repo_id):
+    """Sources in the order to try."""
+    configured = os.environ.get("HF_ENDPOINT")
+    if configured:
+        return [configured.rstrip("/")]
+    with ThreadPoolExecutor() as pool:
+        official, mirror = pool.map(measure_latency, [f"{url}/api/models/{repo_id}" for url in (OFFICIAL, MIRROR)])
+    return [OFFICIAL, MIRROR] if official <= max(FAST_ENOUGH, mirror) and official < float("inf") else [MIRROR, OFFICIAL]
+
+
+def _download(repo_id, endpoint):
+    env = {**os.environ, "HF_ENDPOINT": endpoint}
+    if endpoint != OFFICIAL:
+        env["HF_HUB_DISABLE_XET"] = "1"  # Xet asks huggingface.co itself for permission
+    process = subprocess.Popen([sys.executable, "-c", DOWNLOAD, repo_id], env=env)
+    try:
+        while process.poll() is None:
+            check_cancel()
+            time.sleep(0.5)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    return process.returncode == 0
+
+
+def fetch_model(repo_id):
+    """Folder of the model; downloads it when it is not in the cache yet."""
+    folder = cached_model(repo_id)
+    if folder:
+        return folder
+    for endpoint in endpoints(repo_id):
+        rprint(f"[cyan]⬇️ Downloading {repo_id} from {endpoint}. This happens once.[/cyan]")
+        if _download(repo_id, endpoint):
+            folder = cached_model(repo_id)
+            if folder:
+                return folder
+        rprint(f"[yellow]⚠️ {repo_id} could not be downloaded from {endpoint}[/yellow]")
+    raise RuntimeError(f"The model {repo_id} could not be downloaded. Check your connection and try again; "
+                       "files that are complete are kept. HF_ENDPOINT selects another source.")

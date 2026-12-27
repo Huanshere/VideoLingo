@@ -72,6 +72,8 @@ def test_cache_resolution_offline_first(tmp_path, monkeypatch, mode):
     namespace = functions('core/asr_backend/whisperX_local.py',
                           ['_complete_model_directory', 'resolve_whisper_model'],
                           {'Path': Path, 'rprint': lambda *a: None})
+    fetched = []
+    namespace['fetch_model'] = lambda repo: fetched.append(repo) or str(complete)
     complete = tmp_path / ('project/large-v3' if mode == 'direct' else 'snapshot')
     complete.mkdir(parents=True)
     for name in ('model.bin', 'config.json', 'tokenizer.json'):
@@ -89,10 +91,12 @@ def test_cache_resolution_offline_first(tmp_path, monkeypatch, mode):
         return str(complete)
     module = types.ModuleType('faster_whisper.utils')
     module.download_model = download
+    module._MODELS = {'large-v3': 'Systran/faster-whisper-large-v3'}
     monkeypatch.setitem(sys.modules, 'faster_whisper.utils', module)
     result = namespace['resolve_whisper_model']('large-v3', tmp_path / 'project')
     assert Path(result) == complete
-    assert sum(not c.get('local_files_only', False) for c in calls) == (mode == 'missing')
+    assert all(call['local_files_only'] for call in calls)
+    assert fetched == (['Systran/faster-whisper-large-v3'] if mode == 'missing' else [])
     if mode == 'direct': assert not calls
 
 

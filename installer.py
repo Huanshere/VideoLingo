@@ -35,13 +35,15 @@ import sys
 import time
 from pathlib import Path
 
-from network_check import TORCH_INDEX, TORCH_MIRROR, choose_sources
+import package_manager
+from ffmpeg_download import ffmpeg_folder
+from network_check import TORCH_INDEX, Sources, choose_sources
 from runtime_libraries import configure_ffmpeg, configure_utf8_console, validate_ffmpeg
 from translations.translations import system_translate as t
 
 
 ROOT = Path(__file__).resolve().parent
-STATE_FILE = Path(sys.prefix) / ".videolingo-install.json"
+STATE_FILE = package_manager.STATE_FILE
 REQUIREMENTS = ROOT / "requirements.txt"
 
 BOOTSTRAP_PACKAGES = ["ruamel.yaml", "packaging"]
@@ -56,7 +58,8 @@ def warn(message: str) -> None:
 
 def run(cmd: list[str], retries: int = 0, env: dict[str, str] | None = None) -> None:
     for attempt in range(retries + 1):
-        print("  > " + " ".join(str(x) for x in cmd), flush=True)
+        text = " ".join(str(x) for x in cmd)
+        print("  > " + (text if len(text) < 400 else text[:400] + " ..."), flush=True)
         proc = subprocess.run(cmd, cwd=ROOT, env=env)
         if proc.returncode == 0:
             return
@@ -68,37 +71,17 @@ def run(cmd: list[str], retries: int = 0, env: dict[str, str] | None = None) -> 
     raise subprocess.CalledProcessError(proc.returncode, cmd)
 
 
-def pip_install(packages: list[str], retries: int = 2, extra_args: list[str] | None = None) -> None:
-    if not packages:
-        return
-    cmd = [
-        sys.executable,
-        "-m",
-        "pip",
-        "install",
-        "--disable-pip-version-check",
-        "--prefer-binary",
-        "--retries",
-        "5",
-        "--timeout",
-        "120",
-    ]
-    if extra_args:
-        cmd.extend(extra_args)
-    cmd.extend(packages)
-    env = os.environ.copy()
-    env.setdefault("PIP_NO_INPUT", "1")
-    run(cmd, retries=retries, env=env)
+def install_packages(packages: list[str], retries: int = 1, **options) -> None:
+    package_manager.install(packages, run=lambda command, env: run(command, retries=retries, env=env), **options)
 
 
-def soft_pip_install(packages: list[str], retries: int = 1, extra_args: list[str] | None = None) -> bool:
+def install_optional(packages: list[str], **options) -> bool:
     try:
-        pip_install(packages, retries=retries, extra_args=extra_args)
+        install_packages(packages, **options)
         return True
-    except Exception as exc:
+    except (OSError, subprocess.SubprocessError) as exc:
         warn(t("This step failed and was skipped: {error}").format(error=exc))
         return False
-
 
 def package_version(name: str) -> str | None:
     try:
@@ -143,6 +126,7 @@ def load_state() -> dict:
 def save_state() -> None:
     data = {
         "requirements_hash": requirements_hash(),
+        "packages": sorted(needed_packages()),
         "python": sys.version.split()[0],
         "torch": package_version("torch"),
         "torchaudio": package_version("torchaudio"),
@@ -229,35 +213,73 @@ def canonical_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def required_by_other_packages(names: list[str]) -> set[str]:
-    """Candidates reachable from other installed packages, including transitive dependencies."""
+def dependency_graph(extras: bool = False) -> dict[str, set[str]]:
+    """Installed package -> the packages it requires; with extras, also the ones of its optional features."""
     from packaging.requirements import InvalidRequirement, Requirement
-    candidates = {canonical_name(name) for name in names}
-    dependencies: dict[str, set[str]] = {}
+    graph: dict[str, set[str]] = {}
     for dist in metadata.distributions():
-        owner = canonical_name(dist.metadata["Name"] or "")
-        # The project's own (possibly stale) metadata is re-registered from requirements.txt.
-        if owner == "videolingo":
-            continue
-        required = dependencies.setdefault(owner, set())
+        required = graph.setdefault(canonical_name(dist.metadata["Name"] or ""), set())
+        features = ["", *(dist.metadata.get_all("Provides-Extra") or [])] if extras else [""]
         for raw in dist.requires or []:
             try:
                 req = Requirement(raw)
             except InvalidRequirement:
                 continue
-            if req.marker and not req.marker.evaluate({"extra": ""}):
-                continue
-            required.add(canonical_name(req.name))
-    pending = list(dependencies.keys() - candidates)
-    visited: set[str] = set()
+            if not req.marker or any(req.marker.evaluate({"extra": feature}) for feature in features):
+                required.add(canonical_name(req.name))
+    # The project's own (possibly stale) metadata is re-registered from requirements.txt.
+    graph.pop("videolingo", None)
+    return graph
+
+
+def reachable(graph: dict[str, set[str]], roots) -> set[str]:
+    """The roots and everything they require, directly or not."""
+    pending, visited = list(roots), set()
     while pending:
         name = pending.pop()
-        if name in visited:
-            continue
-        visited.add(name)
-        pending.extend(dependencies.get(name, set()) - visited)
-    return candidates & visited
+        if name not in visited:
+            visited.add(name)
+            pending.extend(graph.get(name, set()) - visited)
+    return visited
 
+
+def required_by_other_packages(names: list[str]) -> set[str]:
+    """Candidates that a package outside the list requires, directly or not."""
+    candidates = {canonical_name(name) for name in names}
+    graph = dependency_graph()
+    return candidates & reachable(graph, graph.keys() - candidates)
+
+
+def needed_packages() -> set[str]:
+    """Installed packages that this version of VideoLingo needs."""
+    graph = dependency_graph(extras=True)
+    roots = {canonical_name(requirement_name(raw)) for raw in read_base_requirements()}
+    roots |= {*TORCH_PACKAGES, *BOOTSTRAP_PACKAGES, *WHISPERX_ONLY_PACKAGES, "demucs", "pip", "videolingo"}
+    return reachable(graph, {canonical_name(name) for name in roots}) & {*graph, "videolingo"}
+
+
+def remove_dropped_packages() -> None:
+    """Uninstall what an earlier VideoLingo installed and this one no longer needs.
+
+    Only in the project's own environment, and never a package that the user added. The removed
+    versions are listed in logs/removed-packages.txt, so that they can be installed again.
+    """
+    if Path(sys.prefix).resolve() != ROOT / ".venv":
+        return
+    dropped = sorted(set(load_state().get("packages", [])) - needed_packages())
+    dropped = [f"{name}=={package_version(name)}" for name in dropped if package_version(name)]
+    if not dropped:
+        return
+    print("\n" + t("Remove packages that this version no longer uses"))
+    log = ROOT / "logs" / "removed-packages.txt"
+    log.parent.mkdir(exist_ok=True)
+    with log.open("a", encoding="utf-8") as file:
+        file.write(f"# {time.strftime('%Y-%m-%d %H:%M:%S')}\n" + "\n".join(dropped) + "\n")
+    try:
+        package_manager.uninstall([item.partition("==")[0] for item in dropped], run=run)
+        print("  " + t("Their versions are listed in {path}").format(path=log))
+    except (OSError, subprocess.SubprocessError) as exc:
+        warn(t("This step failed and was skipped: {error}").format(error=exc))
 
 def remove_whisperx_for_mlx() -> None:
     if not apple_silicon():
@@ -273,7 +295,7 @@ def remove_whisperx_for_mlx() -> None:
         print("  " + t("Kept, because other packages need them: {packages}").format(packages=", ".join(sorted(kept))))
     print("  " + t("To keep using WhisperX on this Mac, create a separate environment: {page}").format(page=WHISPERX_PAGE))
     if removable:
-        run([sys.executable, "-m", "pip", "uninstall", "-y", *removable])
+        package_manager.uninstall(removable, run=run)
 
 
 def nvidia_smi() -> str | None:
@@ -330,55 +352,47 @@ def step(number: int, title: str) -> None:
     print(f"\n[{number}/5] {title}")
 
 
-def pip_has_custom_index() -> bool:
-    """The user chose an index in the environment or in pip's configuration."""
-    result = subprocess.run([sys.executable, "-m", "pip", "config", "list"], capture_output=True, text=True)
-    return ".index-url=" in result.stdout
-
-
-def choose_package_sources(args: argparse.Namespace) -> bool:
-    """Set the PyPI index for this install. Returns whether PyTorch should come from the mirror."""
+def choose_package_sources(args: argparse.Namespace) -> Sources:
     step(1, t("Choose the package sources"))
     mode = "auto" if args.auto_mirror and args.network == "direct" else args.network
     if mode == "direct":
         print("  " + t("Using the official sources. Add --network auto to compare them with mirrors."))
-        return False
+        return Sources()
     needs_torch = args.force or not torch_ready(args.torch_backend)
     index = torch_index(args.torch_backend) if needs_torch else None
-    sources = choose_sources(mode, index and index.rpartition("/")[2], torch_versions()["torch"], pip_has_custom_index())
-    if sources.pypi:
-        # Inherited by every pip child of this process; explicit --index-url (PyTorch) still wins.
-        os.environ["PIP_INDEX_URL"] = sources.pypi
-    return sources.torch_mirror
+    custom = package_manager.has_custom_index()
+    sources = choose_sources(mode, index and index.rpartition("/")[2], torch_versions()["torch"], custom,
+                             package_manager.load_sources())
+    # Only what was chosen here: an installed PyTorch or the user's own index says nothing about the network.
+    package_manager.save_sources({**({} if custom else {"PyPI": sources.pypi}), **({"PyTorch": sources.torch} if index else {})})
+    return sources
 
 
-def install_bootstrap() -> None:
+def install_bootstrap(index: str | None = None) -> None:
     step(2, t("Install the installer's own packages"))
-    pip_install([pkg for pkg in BOOTSTRAP_PACKAGES if package_version(pkg) is None])
+    install_packages([pkg for pkg in BOOTSTRAP_PACKAGES if package_version(pkg) is None], index=index)
 
 
-def install_torch(force: bool = False, backend: str = "auto", mirror: bool = False) -> None:
+def install_torch(force: bool = False, backend: str = "auto", mirror: str | None = None) -> None:
+    """mirror: base URL that replaces TORCH_INDEX."""
     step(3, t("Install PyTorch"))
     if not force and torch_ready(backend):
         installed = ", ".join(f"{name} {package_version(name)}" for name in TORCH_PACKAGES)
         print("  " + t("Already installed: {packages}").format(packages=installed))
         return
     packages = [f"{name}=={version}" for name, version in torch_versions().items()]
+    reinstall = list(TORCH_PACKAGES)  # 2.8.0+cpu also satisfies torch==2.8.0
     index = torch_index(backend)
-    if index is None:
-        pip_install(packages, retries=3, extra_args=["--force-reinstall"])
-        return
-    if index.endswith("/cpu"):
+    if index and index.endswith("/cpu"):
         print("  " + t("No NVIDIA GPU detected. Installing the CPU version."))
-    if mirror:
-        url = index.replace(TORCH_INDEX, TORCH_MIRROR)
-        if soft_pip_install(packages, retries=1, extra_args=["--index-url", url, "--force-reinstall"]):
+    if index and mirror:
+        if install_optional(packages, index=index.replace(TORCH_INDEX, mirror), reinstall=reinstall):
             return
         print("  " + t("The mirror failed. Using the official source instead."))
-    pip_install(packages, retries=3, extra_args=["--index-url", index, "--force-reinstall"])
+    install_packages(packages, retries=3, index=index, reinstall=reinstall)
 
 
-def install_base_requirements(force: bool = False, upgrade: bool = False) -> None:
+def install_base_requirements(force: bool = False, upgrade: bool = False, index: str | None = None) -> None:
     step(4, t("Install the app dependencies"))
     remove_whisperx_for_mlx()
     current_hash = requirements_hash()
@@ -392,11 +406,10 @@ def install_base_requirements(force: bool = False, upgrade: bool = False) -> Non
             # The installed project metadata still lists the previous requirements
             # (e.g. whisperx, transformers<5); pip would print a resolver ERROR against
             # it while syncing. Re-register it first (--no-deps skips pip's conflict check).
-            install_project_metadata()
-    pip_install(read_base_requirements(), retries=3, extra_args=["--upgrade"])
+            install_project_metadata(index)
+    install_packages(read_base_requirements(), retries=3, index=index, upgrade=True)
 
-
-def install_demucs(force: bool = False, require: bool = False) -> None:
+def install_demucs(force: bool = False, require: bool = False, index: str | None = None) -> None:
     step(5, t("Install Demucs (optional, separates voice and background)"))
     from packaging.requirements import Requirement
     version = package_version("demucs")
@@ -409,13 +422,13 @@ def install_demucs(force: bool = False, require: bool = False) -> None:
             raise RuntimeError(message)
         warn(message)
         return
-    ok = soft_pip_install([DEMUCS_REQUIREMENT], retries=2, extra_args=["--upgrade"])
+    ok = install_optional([DEMUCS_REQUIREMENT], index=index, upgrade=True)
     if require and not ok:
         raise RuntimeError(t("Demucs could not be installed."))
 
 
-def install_project_metadata() -> bool:
-    return soft_pip_install(["-e", str(ROOT)], retries=1, extra_args=["--no-deps"])
+def install_project_metadata(index: str | None = None) -> bool:
+    return install_optional(["-e", str(ROOT)], index=index, options=["--no-deps"])
 
 
 def prepare_ffmpeg() -> bool:
@@ -639,7 +652,7 @@ def print_storage_report() -> None:
         pass
     try:
         override = os.environ.get("VIDEOLINGO_FFMPEG_DIR")
-        print("  FFmpeg: " + (f"{override} (VIDEOLINGO_FFMPEG_DIR)" if override else t("managed copy inside this environment")))
+        print("  FFmpeg: " + (f"{override} (VIDEOLINGO_FFMPEG_DIR)" if override else str(ffmpeg_folder())))
     except Exception as exc:  # informational only; must not block post-install auto-start
         print(f"  FFmpeg: {exc}")
 
@@ -658,19 +671,20 @@ def install_all(args: argparse.Namespace) -> int:
     if reason:
         print(t("ERROR: {error}").format(error=reason))
         return 1
-    torch_mirror = choose_package_sources(args)
-    install_bootstrap()
-    install_torch(force=args.force, backend=args.torch_backend, mirror=torch_mirror)
-    install_base_requirements(force=args.force, upgrade=args.upgrade)
+    sources = choose_package_sources(args)
+    install_bootstrap(sources.pypi)
+    install_torch(force=args.force, backend=args.torch_backend, mirror=sources.torch)
+    install_base_requirements(force=args.force, upgrade=args.upgrade, index=sources.pypi)
     if not args.skip_demucs:
-        install_demucs(force=args.force or args.upgrade, require=args.require_demucs)
-    install_project_metadata()
+        install_demucs(force=args.force or args.upgrade, require=args.require_demucs, index=sources.pypi)
+    install_project_metadata(sources.pypi)
     install_linux_noto_fonts()
     ffmpeg_ok = prepare_ffmpeg()
     status = health_check(require_demucs=args.require_demucs, check_state=False,
                           torch_backend=args.torch_backend)
     if not ffmpeg_ok or status != 0:
         return 1
+    remove_dropped_packages()
     save_state()
     print_asr_summary()
     print_storage_report()

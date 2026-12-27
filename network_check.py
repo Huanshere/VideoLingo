@@ -1,7 +1,7 @@
 """Compare the official package sources with mainland China mirrors before an install.
 
 Standard library only: this runs before any package is installed. Nothing is written to the
-user's pip configuration; the installer passes the choice to pip for one run.
+user's pip or uv configuration; the installer passes the choice on.
 """
 
 from __future__ import annotations
@@ -13,67 +13,106 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 from translations.translations import system_translate as t
 
 
 PYPI = "https://pypi.org/simple"
-PYPI_MIRROR = "https://pypi.tuna.tsinghua.edu.cn/simple"
 TORCH_INDEX = "https://download.pytorch.org/whl"
-TORCH_MIRROR = "https://mirror.nju.edu.cn/pytorch/whl"  # same layout as TORCH_INDEX
+# Every mirror here resolved the whole requirements.txt from mainland China (2026-12-27).
+# Left out: NetEase and Volcengine (missing packages), HUST (outdated), USTC (refuses parallel requests).
+PYPI_MIRRORS = {
+    "Tsinghua": "https://pypi.tuna.tsinghua.edu.cn/simple",
+    "Alibaba Cloud": "https://mirrors.aliyun.com/pypi/simple",
+    "Huawei Cloud": "https://repo.huaweicloud.com/repository/pypi/simple",
+    "Tencent Cloud": "https://mirrors.cloud.tencent.com/pypi/simple",
+    "BFSU": "https://mirrors.bfsu.edu.cn/pypi/web/simple",
+    "Peking University": "https://mirrors.pku.edu.cn/pypi/web/simple",
+    "Shanghai Jiao Tong University": "https://mirror.sjtu.edu.cn/pypi/web/simple",
+    "Nanjing University": "https://mirror.nju.edu.cn/pypi/web/simple",
+}
+# Same layout as TORCH_INDEX
+TORCH_MIRRORS = {
+    "Nanjing University": "https://mirror.nju.edu.cn/pytorch/whl",
+    "Shanghai Jiao Tong University": "https://mirror.sjtu.edu.cn/pytorch-wheels",
+}
 
-SAMPLE_SECONDS = 4
+LATENCY_TRIES = 3
+SAMPLE_SECONDS = 3
 SAMPLE_BYTES = 64 * 1024 ** 2
-TIMEOUT_SECONDS = 12
-# A mirror has to save at least this share of the time to be recommended over the official source.
+TIMEOUT_SECONDS = 10
+# Only the mirrors that answer first are worth a download test.
+CANDIDATES = 3
+# An official source this fast is used without testing the mirrors. Strict, because from mainland China
+# it often keeps its first speed only for some seconds.
+FAST_ENOUGH_SECONDS = 60
+# Otherwise a mirror has to save at least this share of the time.
 MIN_SAVING = 0.2
+# Slower than this (seconds), the source of the last installation is tested again.
+REMEMBERED_LATENCY = 2
+
+
+class Source(NamedTuple):
+    """One index to test. size and rounds describe a full install: bytes, and requests that wait for each other."""
+    name: str
+    url: str  # what the installer uses
+    index: str  # what is tested, with the build tag of PyTorch
+    package: str
+    size: int
+    rounds: int
 
 
 class Result(NamedTuple):
-    latency: float  # seconds
-    speed: float  # bytes per second, 0 when the source is unusable
+    latency: float = float("inf")  # seconds
+    speed: float = 0  # bytes per second, 0 when unusable or not tested
 
-    def seconds(self, size: int, requests: int) -> float:
-        """Rough time for `size` bytes spread over `requests` index and file requests."""
-        return self.latency * requests + size / self.speed if self.speed else float("inf")
+    def seconds(self, source: Source) -> float:
+        return self.latency * source.rounds + source.size / self.speed if self.speed else float("inf")
 
 
 class Sources(NamedTuple):
-    pypi: str | None  # None: leave pip's own index alone
-    torch_mirror: bool
+    """Index URLs for one install; None is the official source, or the index the user configured."""
+    pypi: str | None = None
+    torch: str | None = None
 
 
 def measure_latency(url: str) -> float:
-    """Seconds until the index answers, through the same system proxy that pip uses. The best of three:
-    one slow answer says little about the hundreds of requests of an install."""
-    answers, error = [], None
-    for _ in range(3):
+    """Best of a few answers of the index, through the same system proxy that uv and pip use."""
+    best = float("inf")
+    for _ in range(LATENCY_TRIES):
         start = time.monotonic()
         try:
-            with urllib.request.urlopen(url, timeout=5) as response:
+            # Some mirrors refuse the default name of Python's HTTP client.
+            request = urllib.request.Request(url, headers={"User-Agent": "VideoLingo"})
+            with urllib.request.urlopen(request, timeout=5) as response:
                 response.read(1)
-            answers.append(time.monotonic() - start)
-        except OSError as exc:
-            error = exc
-    if not answers:
-        raise error
-    return min(answers)
+        except (OSError, ValueError):
+            if best == float("inf"):
+                break  # blocked: more tries only cost time
+            continue
+        best = min(best, time.monotonic() - start)
+    return best
 
 
 def measure_speed(index: str, package: str) -> float:
-    """Bytes per second of a real pip download, stopped after a few seconds.
+    """Bytes per second of a real download, stopped after a few seconds; 0 when it fails.
 
-    pip does the download because PyPI serves files from another host than its index, and the
-    Tsinghua mirror only serves files to installers.
+    pip downloads because PyPI serves files from another host than its index, because some
+    mirrors only serve files to installers, and because it can report its progress.
     """
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         command = [sys.executable, "-m", "pip", "download", package, "--no-deps", "--no-cache-dir",
-                   "--only-binary", ":all:", "--retries", "0", "--timeout", "10", "--progress-bar", "raw",
+                   "--only-binary", ":all:", "--retries", "0", "--timeout", "8", "--progress-bar", "raw",
                    "--disable-pip-version-check", "--index-url", index, "--dest", folder]
         env = {**os.environ, "TMP": folder, "TEMP": folder, "TMPDIR": folder}
-        process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+        try:
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+        except OSError:
+            return 0
         timer = threading.Timer(TIMEOUT_SECONDS, process.kill)
         timer.start()
         started = first = None
@@ -98,27 +137,67 @@ def measure_speed(index: str, package: str) -> float:
         return speed
 
 
-def measure(index: str, package: str) -> Result:
-    try:
-        latency = measure_latency(f"{index}/{package.partition('==')[0]}/")
-        return Result(latency, measure_speed(index, package))
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return Result(float("inf"), 0)
+def measure_sources(groups: dict[str, list[Source]]) -> dict[str, dict[Source, Result]]:
+    """Results per group; the first source of a group is the official one.
+
+    Everything that can run side by side does: all latencies, then the official downloads, then,
+    only where the official source is slow, the downloads of the closest mirrors.
+    """
+    results = {label: {source: Result() for source in sources} for label, sources in groups.items()}
+
+    def download(pairs):
+        speeds = pool.map(lambda pair: measure_speed(pair[1].index, pair[1].package), pairs)
+        for (label, source), speed in zip(pairs, speeds):
+            results[label][source] = results[label][source]._replace(speed=speed)
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        everything = [(label, source) for label, sources in groups.items() for source in sources]
+        urls = [f"{source.index}/{source.package.partition('==')[0]}/" for _, source in everything]
+        for (label, source), latency in zip(everything, pool.map(measure_latency, urls)):
+            results[label][source] = Result(latency)
+        reachable = lambda label, source: results[label][source].latency < float("inf")
+        download([(label, sources[0]) for label, sources in groups.items() if reachable(label, sources[0])])
+        candidates = []
+        for label, (official, *mirrors) in groups.items():
+            if results[label][official].seconds(official) > FAST_ENOUGH_SECONDS:
+                closest = sorted(mirrors, key=lambda source: results[label][source].latency)[:CANDIDATES]
+                candidates += [(label, source) for source in closest if reachable(label, source)]
+        download(candidates)
+    return results
 
 
-def prefer_mirror(official: Result, mirror: Result, size: int, requests: int) -> bool:
-    if not mirror.speed:
-        return False
-    return mirror.seconds(size, requests) < (1 - MIN_SAVING) * official.seconds(size, requests)
+def recommend(results: dict[Source, Result]) -> Source:
+    official, *mirrors = results
+    seconds = {source: result.seconds(source) for source, result in results.items()}
+    fastest = min(mirrors, key=seconds.get, default=official)
+    if seconds[official] <= FAST_ENOUGH_SECONDS or seconds[fastest] == float("inf"):
+        return official
+    return fastest if seconds[fastest] < (1 - MIN_SAVING) * seconds[official] else official
 
 
-def describe(result: Result, size: int, requests: int) -> str:
-    if not result.speed:
-        return t("unavailable")
-    minutes = result.seconds(size, requests) / 60
-    return t("latency {latency} ms, {speed} MB/s, about {minutes} min to download").format(
-        latency=round(result.latency * 1000), speed=f"{result.speed / 1e6:.1f}",
-        minutes=max(1, round(minutes)))
+def print_table(rows: list[list[str]]) -> None:
+    """Aligned columns; Chinese and Japanese characters take two cells of a terminal."""
+    def width(text):
+        return sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in text)
+
+    widths = [max(width(row[i]) for row in rows) for i in range(len(rows[0]))]
+    line = "  +" + "+".join("-" * (w + 2) for w in widths) + "+"
+    print(line)
+    for number, row in enumerate(rows):
+        print("  |" + "|".join(f" {cell}{' ' * (w - width(cell))} " for cell, w in zip(row, widths)) + "|")
+        if number == 0:
+            print(line)
+    print(line, flush=True)
+
+
+def print_results(label: str, results: dict[Source, Result]) -> None:
+    rows = [[label, t("Latency"), t("Speed"), t("Estimated download")]]
+    for source, result in sorted(results.items(), key=lambda item: (item[1].seconds(item[0]), item[1].latency)):
+        latency = f"{result.latency * 1000:.0f} ms" if result.latency < float("inf") else t("unavailable")
+        speed = f"{result.speed / 1e6:.1f} MB/s" if result.speed else "-"
+        minutes = t("about {minutes} min").format(minutes=max(1, round(result.seconds(source) / 60))) if result.speed else "-"
+        rows.append([t(source.name), latency, speed, minutes])
+    print_table(rows)
 
 
 def ask(options: list[str]) -> int:
@@ -134,52 +213,70 @@ def ask(options: list[str]) -> int:
             return int(answer) - 1
 
 
-def choose_sources(mode: str, torch_tag: str | None, torch_version: str, custom_index: bool = False) -> Sources:
+def source_groups(torch_tag: str | None, torch_version: str, custom_index: bool) -> dict[str, list[Source]]:
+    groups = {}
+    if not custom_index:
+        groups["PyPI"] = [Source(name, url, url, "scipy", 800 * 10 ** 6, 30)
+                          for name, url in {"official source": PYPI, **PYPI_MIRRORS}.items()]
+    if torch_tag:
+        size = (250 if torch_tag == "cpu" else 3500) * 10 ** 6
+        groups["PyTorch"] = [Source(name, url, f"{url}/{torch_tag}", f"torch=={torch_version}", size, 5)
+                             for name, url in {"official source": TORCH_INDEX, **TORCH_MIRRORS}.items()]
+    return groups
+
+
+def choose_sources(mode: str, torch_tag: str | None, torch_version: str, custom_index: bool = False,
+                   remembered: dict[str, str | None] | None = None) -> Sources:
     """Pick the package sources for one install.
 
-    mode: "direct" and "mirror" skip the test, "auto" takes the recommendation, "ask" lets a user at a
-    terminal confirm it. torch_tag is None when PyTorch comes from PyPI (macOS) or is already installed.
-    custom_index: the user configured pip's index, which is then neither tested nor replaced.
+    mode: "direct" uses the official sources, "mirror" the fastest mirrors, "auto" takes the
+    recommendation, "ask" lets a user at a terminal confirm it. torch_tag is None when PyTorch comes
+    from PyPI (macOS) or is already installed. custom_index: the user configured an index, which is kept.
+    remembered: sources of the last installation, used again without a test while they answer.
     """
-    if mode == "direct":
-        return Sources(None, False)
+    if custom_index and mode != "direct":
+        print("  " + t("You have configured your own package index; keeping it."))
+    groups = source_groups(torch_tag, torch_version, custom_index)
+    if mode == "direct" or not groups:
+        return Sources()
+
+    urls = {}
+    if mode in ("auto", "ask"):
+        for label, url in (remembered or {}).items():
+            source = next((source for source in groups.get(label, []) if source.url == (url or groups[label][0].url)), None)
+            if source and measure_latency(f"{source.index}/{source.package.partition('==')[0]}/") < REMEMBERED_LATENCY:
+                print("  " + t("Using the source of the last installation: {source}").format(source=f"{label}: {t(source.name)}"))
+                urls[label] = url
+                del groups[label]
+    if groups:
+        urls.update(compare_sources(mode, groups))
+    return Sources(urls.get("PyPI"), urls.get("PyTorch"))
+
+
+def compare_sources(mode: str, groups: dict[str, list[Source]]) -> dict[str, str | None]:
+    print("  " + t("Testing latency and download speed..."), flush=True)
     if mode == "mirror":
-        return Sources(None if custom_index else PYPI_MIRROR, True)
-
-    print("  " + t("Testing latency and download speed. This takes up to a minute..."))
-    # (label, official index, mirror index, package to sample, bytes and requests of a full install)
-    tests = []
-    if custom_index:
-        print("  " + t("pip already has its own index configured; keeping it."))
+        # Without the official source the closest mirrors are always compared.
+        results = measure_sources({label: [Source(*sources[0][:2], "", *sources[0][3:]), *sources[1:]]
+                                for label, sources in groups.items()})
     else:
-        tests.append(("PyPI", PYPI, PYPI_MIRROR, "scipy", 800 * 10 ** 6, 320))
-    if torch_tag:
-        tests.append(("PyTorch", f"{TORCH_INDEX}/{torch_tag}", f"{TORCH_MIRROR}/{torch_tag}",
-                      f"torch=={torch_version}", (250 if torch_tag == "cpu" else 3500) * 10 ** 6, 20))
-    recommended = {"PyPI": False, "PyTorch": False}
-    for label, official, mirror, package, size, requests in tests:
-        results = []
-        for name, index in ((t("official"), official), (t("mirror"), mirror)):
-            results.append(measure(index, package))
-            print(f"  {label} ({name}): {describe(results[-1], size, requests)}", flush=True)
-        recommended[label] = prefer_mirror(*results, size, requests)
-    if not tests:
-        return Sources(None, False)
+        results = measure_sources(groups)
+    for label in groups:
+        print_results(label, {source: result for source, result in results[label].items() if source.index})
 
-    # The same choice for every tested source, unless the measurements say otherwise.
-    labels = [label for label, *_ in tests]
-    names = {True: t("mirror"), False: t("official")}
-    choices = [recommended]
-    for everything in (False, True):
-        choice = {label: everything and label in labels for label in recommended}
-        if choice not in choices:
-            choices.append(choice)
+    def fastest_mirror(label):
+        official, *mirrors = groups[label]
+        ranked = {source: results[label][source] for source in mirrors}
+        return min(mirrors, key=lambda source: (ranked[source].seconds(source), ranked[source].latency))
 
-    def text(choice):
-        return ", ".join(f"{label}: {names[choice[label]]}" for label in labels)
-
-    print("  " + t("Recommended: {sources}").format(sources=text(recommended)))
-    chosen = recommended
-    if mode == "ask" and sys.stdin and sys.stdin.isatty():
-        chosen = choices[ask([text(choice) for choice in choices])]
-    return Sources(PYPI_MIRROR if chosen["PyPI"] else None, chosen["PyTorch"])
+    official = {label: sources[0] for label, sources in groups.items()}
+    mirrors = {label: fastest_mirror(label) for label in groups}
+    chosen = mirrors
+    if mode != "mirror":
+        chosen = {label: recommend(results[label]) for label in groups}
+        text = lambda choice: ", ".join(f"{label}: {t(source.name)}" for label, source in choice.items())
+        print("  " + t("Recommended: {sources}").format(sources=text(chosen)))
+        if mode == "ask" and sys.stdin and sys.stdin.isatty():
+            choices = [chosen, *(choice for choice in (official, mirrors) if choice != chosen)]
+            chosen = choices[ask([text(choice) for choice in choices])]
+    return {label: None if source == official[label] else source.url for label, source in chosen.items()}

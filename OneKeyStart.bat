@@ -18,8 +18,7 @@ if errorlevel 1 goto uv_failed
 set "PATH=%USERPROFILE%\.local\bin;%PATH%"
 :uv_ready
 
-rem An existing Conda installation is used only when there is no VideoLingo venv.
-if exist "%USERPROFILE%\.venvs\videolingo\Scripts\python.exe" goto start
+rem An existing Conda installation is used only when this folder has no .venv.
 if exist ".venv\Scripts\python.exe" goto start
 where conda >nul 2>nul
 if not errorlevel 1 call conda activate videolingo 2>nul

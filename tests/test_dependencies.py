@@ -19,6 +19,12 @@ installer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(installer)
 
 
+@pytest.fixture(autouse=True)
+def without_uv(monkeypatch):
+    """The commands are compared in pip's form; test_setup_network.py covers the ones of uv."""
+    monkeypatch.setattr(installer.package_manager, 'find_uv', lambda: None)
+
+
 @pytest.mark.parametrize('cuda,tag', [((13, 4),'cu128'), ((12, 8),'cu128'), ((12, 6),'cu126'), (None,'cu126')])
 def test_cuda_index(monkeypatch, cuda, tag):
     monkeypatch.setattr(installer, 'detect_cuda_version_from_smi', lambda: cuda)
@@ -112,7 +118,7 @@ def test_install_state_records_only_successful_setup(tmp_path, monkeypatch, heal
     for name in ('choose_package_sources', 'install_bootstrap', 'install_torch',
                  'install_base_requirements', 'install_project_metadata',
                  'install_linux_noto_fonts', 'print_asr_summary', 'print_storage_report'):
-        monkeypatch.setattr(installer, name, lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, name, lambda *args, **kwargs: Sources())
     monkeypatch.setattr(installer, 'prepare_ffmpeg', lambda: True)
     monkeypatch.setattr(installer, 'health_check', lambda **kwargs: health_status)
 
@@ -125,37 +131,57 @@ def test_install_state_records_only_successful_setup(tmp_path, monkeypatch, heal
     (['--auto-mirror'], 'auto'), (['--network', 'ask'], 'ask'), (['--network', 'mirror', '--auto-mirror'], 'mirror'),
 ])
 @pytest.mark.parametrize('ready', [False, True])
-def test_package_sources_apply_to_this_install_only(monkeypatch, flags, mode, ready):
-    url = 'https://mirror.example/simple'
-    monkeypatch.setenv('PIP_INDEX_URL', 'placeholder')  # records the original state so teardown restores it
-    monkeypatch.delenv('PIP_INDEX_URL')
+def test_installed_torch_is_not_tested_for_a_source(monkeypatch, flags, mode, ready):
     monkeypatch.setattr(installer, 'torch_ready', lambda backend: ready)
     monkeypatch.setattr(installer, 'torch_index', lambda backend: installer.TORCH_INDEX + '/cu128')
-    monkeypatch.setattr(installer, 'pip_has_custom_index', lambda: False)
-    calls = []
-    monkeypatch.setattr(installer, 'choose_sources', lambda *args: calls.append(args) or Sources(url, True))
-    # No `pip config set`: the user's pip configuration is untouched.
-    monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k: pytest.fail('nothing else may run'))
-    assert installer.choose_package_sources(installer.build_parser().parse_args(flags)) is True
-    assert installer.os.environ['PIP_INDEX_URL'] == url
-    # An installed PyTorch is not downloaded again, so its index is not tested.
-    assert calls == [(mode, None if ready else 'cu128', '2.8.0', False)]
+    monkeypatch.setattr(installer.package_manager, 'has_custom_index', lambda: False)
+    calls, saved, sources = [], [], Sources('https://mirror.example/simple', None)
+    monkeypatch.setattr(installer, 'choose_sources', lambda *args: calls.append(args) or sources)
+    monkeypatch.setattr(installer.package_manager, 'load_sources', lambda: {'PyPI': None})
+    monkeypatch.setattr(installer.package_manager, 'save_sources', saved.append)
+    assert installer.choose_package_sources(installer.build_parser().parse_args(flags)) is sources
+    assert calls == [(mode, None if ready else 'cu128', '2.8.0', False, {'PyPI': None})]
+    assert saved == [{'PyPI': sources.pypi} if ready else {'PyPI': sources.pypi, 'PyTorch': None}]
 
 
 def test_official_sources_are_the_default(monkeypatch):
-    monkeypatch.setenv('PIP_INDEX_URL', 'https://own.example/simple')
     monkeypatch.setattr(installer, 'choose_sources', lambda *args: pytest.fail('must not test the network'))
-    assert installer.choose_package_sources(installer.build_parser().parse_args([])) is False
-    assert installer.os.environ['PIP_INDEX_URL'] == 'https://own.example/simple'
+    assert installer.choose_package_sources(installer.build_parser().parse_args([])) == Sources()
 
 
-@pytest.mark.parametrize('listing,expected', [
-    ("global.index-url='https://own.example/simple'\n", True), (":env:.index-url='https://own.example'\n", True),
-    ("global.extra-index-url='https://own.example/simple'\n", False), ('', False),
-])
-def test_custom_pip_index_is_recognized(monkeypatch, listing, expected):
-    monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=listing))
-    assert installer.pip_has_custom_index() is expected
+def _distributions(monkeypatch, packages):
+    """packages: name -> requirements"""
+    class Metadata(dict):
+        def get_all(self, name): return ['server'] if name == 'Provides-Extra' else None
+
+    dists = [type('Dist', (), {'metadata': Metadata(Name=name), 'requires': requires, 'version': '1.0'})()
+             for name, requires in packages.items()]
+    monkeypatch.setattr(installer.metadata, 'distributions', lambda: dists)
+    monkeypatch.setattr(installer, 'package_version', lambda name: '1.0' if name in packages else None)
+
+
+@pytest.mark.parametrize('project_environment', [True, False])
+def test_only_packages_dropped_by_videolingo_are_removed(monkeypatch, tmp_path, project_environment):
+    root = tmp_path.resolve()
+    monkeypatch.setattr(installer, 'ROOT', root)
+    monkeypatch.setattr(installer.sys, 'prefix', str(root / '.venv' if project_environment else root / 'shared'))
+    monkeypatch.setattr(installer, 'read_base_requirements', lambda: ['streamlit>=1', 'uvicorn; sys_platform == "win32"'])
+    _distributions(monkeypatch, {
+        'streamlit': ['Shared_Lib>=2'], 'shared-lib': [], 'uvicorn': ['websockets; extra == "server"'], 'websockets': [],
+        'old-tool': ['old-lib', 'shared-lib'], 'old-lib': [], 'my-own-package': [], 'torch': [], 'pip': [],
+    })
+    monkeypatch.setattr(installer, 'load_state', lambda: {
+        'packages': ['streamlit', 'shared-lib', 'uvicorn', 'websockets', 'old-tool', 'old-lib', 'already-gone']})
+    removed = []
+    monkeypatch.setattr(installer.package_manager, 'uninstall', lambda packages, run: removed.extend(packages))
+    installer.remove_dropped_packages()
+    log = root / 'logs' / 'removed-packages.txt'
+    if project_environment:
+        assert removed == ['old-lib', 'old-tool']
+        assert log.read_text(encoding='utf-8').splitlines()[1:] == ['old-lib==1.0', 'old-tool==1.0']
+    else:
+        assert not removed and not log.exists()
+    assert 'my-own-package' not in installer.needed_packages()
 
 def test_storage_report_lists_shared_models_without_writing(tmp_path, monkeypatch, capsys):
     hub = tmp_path / 'hf' / 'hub'
@@ -185,7 +211,7 @@ def test_storage_report_explains_empty_cache(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv('VIDEOLINGO_FFMPEG_DIR', raising=False)
     installer.print_storage_report()
     out = capsys.readouterr().out
-    assert 'set HF_HOME' in out and 'managed copy' in out
+    assert 'set HF_HOME' in out and str(installer.ffmpeg_folder()) in out
     assert not (tmp_path / 'missing').exists()
 
 
@@ -235,7 +261,7 @@ def test_whisperx_removed_before_mlx_install(monkeypatch, apple, installed, remo
     monkeypatch.setattr(installer, 'health_check', lambda **kwargs: 1)
     events = []
     monkeypatch.setattr(installer, 'run', lambda cmd, **kwargs: events.append(('run', cmd)))
-    monkeypatch.setattr(installer, 'pip_install', lambda packages, **kwargs: events.append(('pip', packages)))
+    monkeypatch.setattr(installer, 'install_packages', lambda packages, **kwargs: events.append(('pip', packages)))
     installer.install_base_requirements()
     if removed:
         assert events[0] == ('run', [installer.sys.executable, '-m', 'pip', 'uninstall', '-y', *removed])
@@ -290,10 +316,10 @@ def test_stale_project_metadata_refreshed_before_sync(monkeypatch, previous, ins
     monkeypatch.setattr(installer, 'requirements_hash', lambda: 'same')
     monkeypatch.setattr(installer, 'health_check', lambda **kwargs: 1)
     calls = []
-    monkeypatch.setattr(installer, 'pip_install', lambda packages, **kwargs: calls.append((packages, kwargs)))
+    monkeypatch.setattr(installer, 'install_packages', lambda packages, **kwargs: calls.append((packages, kwargs)))
     installer.install_base_requirements(upgrade=upgrade)
     if refreshed:
-        assert calls[0] == (['-e', str(installer.ROOT)], {'retries': 1, 'extra_args': ['--no-deps']})
+        assert calls[0] == (['-e', str(installer.ROOT)], {'index': None, 'options': ['--no-deps']})
     assert len(calls) == 1 + refreshed
     assert calls[-1][0] == installer.read_base_requirements()
 
@@ -324,10 +350,10 @@ def test_cpu_torch_repaired_on_gpu(monkeypatch):
     monkeypatch.setattr(installer, 'detect_nvidia_gpu', lambda: True)
     monkeypatch.setattr(installer, 'detect_torch_index', lambda: installer.TORCH_INDEX + '/cu128')
     calls = []
-    monkeypatch.setattr(installer, 'pip_install', lambda packages, **kwargs: calls.append((packages, kwargs)))
+    monkeypatch.setattr(installer, 'install_packages', lambda packages, **kwargs: calls.append((packages, kwargs)))
     installer.install_torch()
     assert calls and 'torchvision==0.23.0' in calls[0][0]
-    assert '--force-reinstall' in calls[0][1]['extra_args']
+    assert calls[0][1]['reinstall'] == ['torch', 'torchaudio', 'torchvision']
 
 
 @pytest.mark.parametrize('backend', ['cu126', 'cu128', 'cpu'])
@@ -336,17 +362,17 @@ def test_explicit_backend_without_gpu(monkeypatch, backend):
     monkeypatch.setattr(installer, 'detect_nvidia_gpu', lambda: pytest.fail('Explicit build must not probe GPU'))
     monkeypatch.setattr(installer.platform, 'system', lambda: 'Linux')
     calls = []
-    monkeypatch.setattr(installer, 'pip_install', lambda packages, **kwargs: calls.append((packages, kwargs)))
+    monkeypatch.setattr(installer, 'install_packages', lambda packages, **kwargs: calls.append((packages, kwargs)))
     installer.install_torch(backend=backend)
     assert calls[0][0] == ['torch==2.8.0', 'torchaudio==2.8.0', 'torchvision==0.23.0']
-    assert installer.TORCH_INDEX + '/' + backend in calls[0][1]['extra_args']
+    assert calls[0][1]['index'] == installer.TORCH_INDEX + '/' + backend
 
 
 def test_mixed_cuda_builds_are_repaired(monkeypatch):
     versions = {'torch': '2.8.0+cu128', 'torchaudio': '2.8.0+cu126', 'torchvision': '0.23.0+cu128'}
     monkeypatch.setattr(installer, 'package_version', versions.get)
     calls = []
-    monkeypatch.setattr(installer, 'pip_install', lambda *args, **kwargs: calls.append(args))
+    monkeypatch.setattr(installer, 'install_packages', lambda *args, **kwargs: calls.append(args))
     installer.install_torch(backend='cu128')
     assert len(calls) == 1
 
@@ -361,7 +387,7 @@ def test_plain_macos_cpu_versions_are_reused(monkeypatch, machine, torch_version
     monkeypatch.setattr(installer, 'detect_nvidia_gpu', lambda: pytest.fail('macOS uses CPU/MLX, not CUDA'))
     versions = {'torch': torch_version, 'torchaudio': torch_version, 'torchvision': vision_version}
     monkeypatch.setattr(installer, 'package_version', versions.get)
-    monkeypatch.setattr(installer, 'pip_install', lambda *args, **kwargs: pytest.fail('Compatible packages should be reused'))
+    monkeypatch.setattr(installer, 'install_packages', lambda *args, **kwargs: pytest.fail('Compatible packages should be reused'))
     installer.install_torch()
 
 
@@ -370,7 +396,7 @@ def test_intel_mac_skips_optional_demucs_without_building_sphn(monkeypatch, caps
     monkeypatch.setattr(installer.platform, 'system', lambda: 'Darwin')
     monkeypatch.setattr(installer.platform, 'machine', lambda: 'x86_64')
     monkeypatch.setattr(installer, 'package_version', lambda _: None)
-    monkeypatch.setattr(installer, 'soft_pip_install', lambda *a, **k: pytest.fail('sphn would need a local build'))
+    monkeypatch.setattr(installer, 'install_optional', lambda *a, **k: pytest.fail('sphn would need a local build'))
     if required:
         with pytest.raises(RuntimeError, match='sphn'):
             installer.install_demucs(require=True)
@@ -617,6 +643,7 @@ def test_setup_recreation_confirmation(monkeypatch, tmp_path, yes):
     monkeypatch.setattr(setup.shutil, 'rmtree', lambda path, **kw: removed.append(path))
     monkeypatch.setattr(setup, 'run', lambda cmd, **kw: commands.append(cmd))
     monkeypatch.setattr(setup, 'ensure_pip', lambda python: commands.append('pip'))
+    monkeypatch.setattr(setup, 'find_uv', lambda: 'uv')
     def answer(prompt):
         assert not yes, '--yes must not prompt'
         prompts.append(prompt)
@@ -652,6 +679,7 @@ def test_setup_adds_missing_pip_without_pypi(monkeypatch, has_pip, has_ensurepip
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr(setup.subprocess, 'run', run)
+    monkeypatch.setattr(setup, 'find_uv', lambda: 'uv')
     setup.ensure_pip(Path('/example/bin/python'))
     assert used == expected
 
@@ -663,13 +691,13 @@ def test_torch_mirror_falls_back_to_the_official_index(monkeypatch, mirror, mirr
     monkeypatch.setattr(installer.platform, 'system', lambda: 'Linux')
     used = []
 
-    def pip(packages, retries, extra_args):
-        used.append('mirror' if extra_args[1] == f'{installer.TORCH_MIRROR}/cu128' else 'official')
+    def install(packages, index, reinstall, **kwargs):
+        used.append({'https://mirror.example/whl/cu128': 'mirror', installer.TORCH_INDEX + '/cu128': 'official'}[index])
         if used[-1] == 'mirror' and not mirror_works:
-            raise subprocess.CalledProcessError(1, 'pip')
+            raise subprocess.CalledProcessError(1, 'uv')
 
-    monkeypatch.setattr(installer, 'pip_install', pip)
-    installer.install_torch(force=True, backend='cu128', mirror=mirror)
+    monkeypatch.setattr(installer, 'install_packages', install)
+    installer.install_torch(force=True, backend='cu128', mirror='https://mirror.example/whl' if mirror else None)
     assert used == expected
 
 def test_setup_forwards_launch_and_backend(monkeypatch):
@@ -829,11 +857,11 @@ def test_explicit_upgrade_bypasses_healthy_state(monkeypatch):
     monkeypatch.setattr(installer, 'requirements_hash', lambda: 'same')
     monkeypatch.setattr(installer, 'health_check', lambda **kwargs: 0)
     calls = []
-    monkeypatch.setattr(installer, 'pip_install', lambda packages, **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(installer, 'install_packages', lambda packages, **kwargs: calls.append(kwargs))
     installer.install_base_requirements()
     assert not calls
     installer.install_base_requirements(upgrade=True)
-    assert calls[0]['extra_args'] == ['--upgrade']
+    assert calls[0]['upgrade'] is True
 
 
 @pytest.mark.skipif(not __import__('os').environ.get('VIDEOLINGO_TEST_SERVER'), reason='Opt-in live server check')

@@ -1,8 +1,8 @@
 """Create a VideoLingo Python environment, then run the stage-based installer.
 
-Default behavior creates a project-local ``.venv``. Use ``--shared`` to create
-or reuse ``~/.venvs/videolingo`` so multiple VideoLingo checkouts share the same
-heavy dependencies (PyTorch, Qwen3-ASR, Demucs, etc.).
+The environment is the ``.venv`` in this folder, so no other project can change it. A new
+VideoLingo folder does not download everything again: uv links the packages from its cache.
+``--shared`` still creates or reuses ``~/.venvs/videolingo`` for several checkouts.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 from installer import add_install_options, install_options
+from package_manager import find_uv
 from runtime_libraries import configure_utf8_console
 from translations.translations import system_translate as t
 
@@ -31,14 +32,25 @@ def run(cmd: list[str], check: bool = True, **kwargs) -> subprocess.CompletedPro
     return subprocess.run(cmd, check=check, **kwargs)
 
 
-def is_uv_installed() -> bool:
-    return shutil.which("uv") is not None
+def runtime_env(python_exe: Path) -> dict[str, str]:
+    """Environment variables for a process of this environment. Nothing is saved on the computer.
+
+    Packages and settings of other Python installations stay out, and commands such as yt-dlp
+    are found in this environment first.
+    """
+    env = {name: value for name, value in os.environ.items() if name.upper() not in ("PYTHONHOME", "PYTHONPATH")}
+    folders = [python_exe.parent, python_exe.parent / "Scripts"] if platform.system() == "Windows" else [python_exe.parent]
+    env["PATH"] = os.pathsep.join([*(str(folder) for folder in folders if folder.is_dir()), os.environ.get("PATH", "")])
+    env.update(PYTHONNOUSERSITE="1", PYTHONUTF8="1")
+    if (python_exe.parent.parent / "pyvenv.cfg").is_file():
+        env["VIRTUAL_ENV"] = str(python_exe.parent.parent)
+    return env
 
 
 def install_uv() -> None:
     print("\n[1/3] " + t("Check uv"))
-    if is_uv_installed():
-        ver = subprocess.run(["uv", "--version"], capture_output=True, text=True).stdout.strip()
+    if find_uv():
+        ver = subprocess.run([find_uv(), "--version"], capture_output=True, text=True).stdout.strip()
         print("  " + t("Already installed: {packages}").format(packages=ver))
         return
 
@@ -54,28 +66,12 @@ def install_uv() -> None:
     for cmd in methods:
         try:
             run(cmd)
-            add_uv_to_path()
-            if is_uv_installed():
+            if find_uv():
                 return
         except (subprocess.CalledProcessError, FileNotFoundError):
             print("  " + t("This method failed, trying the next one..."))
 
     raise SystemExit(t("ERROR: uv could not be installed. Install it manually: https://docs.astral.sh/uv/"))
-
-
-def add_uv_to_path() -> None:
-    candidates = [
-        Path.home() / ".local" / "bin",
-        Path.home() / ".cargo" / "bin",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "uv" / "bin",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "uv",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links",
-    ]
-    name = "uv.exe" if platform.system() == "Windows" else "uv"
-    for path in candidates:
-        if (path / name).is_file():
-            os.environ["PATH"] = str(path) + os.pathsep + os.environ.get("PATH", "")
-            return
 
 
 def venv_python(venv_path: Path) -> Path:
@@ -102,7 +98,7 @@ def ensure_pip(python_exe: Path) -> None:
         run([str(python_exe), "-m", "ensurepip", "--upgrade", "--default-pip"])
     except subprocess.CalledProcessError:
         # Some Linux distributions ship Python without ensurepip.
-        run(["uv", "pip", "install", "--python", str(python_exe), "pip"])
+        run([find_uv(), "pip", "install", "--python", str(python_exe), "pip"])
 
 
 def create_venv(path: Path, yes: bool = False) -> Path:
@@ -121,7 +117,7 @@ def create_venv(path: Path, yes: bool = False) -> Path:
         shutil.rmtree(path, ignore_errors=True)
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    run(["uv", "venv", "--python", PYTHON_VERSION, str(path)], cwd=SCRIPT_DIR)
+    run([find_uv(), "venv", "--python", PYTHON_VERSION, str(path)], cwd=SCRIPT_DIR)
     if not python_version_ok(python_exe):
         raise SystemExit(t("ERROR: The Python {version} environment could not be created.").format(version=PYTHON_VERSION))
     ensure_pip(python_exe)
@@ -130,8 +126,8 @@ def create_venv(path: Path, yes: bool = False) -> Path:
 
 def run_installer(python_exe: Path, args: argparse.Namespace) -> None:
     print("\n[3/3] " + t("Install the VideoLingo dependencies"))
-    env = {**os.environ, "PATH": str(python_exe.parent) + os.pathsep + os.environ.get("PATH", "")}
-    run([str(python_exe), str(SCRIPT_DIR / "installer.py"), "--yes", *install_options(args)], cwd=SCRIPT_DIR, env=env)
+    run([str(python_exe), str(SCRIPT_DIR / "installer.py"), "--yes", *install_options(args)], cwd=SCRIPT_DIR,
+        env=runtime_env(python_exe))
 
 
 def build_parser() -> argparse.ArgumentParser:

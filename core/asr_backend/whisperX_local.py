@@ -36,6 +36,7 @@ import whisperx
 from whisperx.audio import load_audio as _whisperx_load_audio, SAMPLE_RATE as _WHISPERX_SR
 from rich import print as rprint
 from core.utils import *
+from core.utils.hf_models import fetch_model
 MODEL_DIR = load_key("model_dir")
 
 
@@ -73,9 +74,8 @@ def resolve_whisper_model(model_name, model_dir):
             rprint(f'[green]Using cached Whisper model (no Hub lookup): {snapshot}[/green]')
             return snapshot
 
-    rprint('[yellow]No complete Whisper model found locally. Fetching missing files '
-           'from the configured HuggingFace endpoint into the global cache.[/yellow]')
-    snapshot = download_model(model_name)
+    from faster_whisper.utils import _MODELS
+    snapshot = fetch_model(_MODELS.get(model_name, model_name))
     if not _complete_model_directory(snapshot):
         raise RuntimeError('Downloaded Whisper model is incomplete')
     rprint(f'[green]Whisper model files ready: {snapshot}[/green]')
@@ -159,7 +159,11 @@ def transcribe_audio(raw_audio_file, vocal_audio_file, start, end):
     # -------------------------
     align_start_time = time.time()
     # Align timestamps using vocal audio
-    model_a, metadata = whisperx.load_align_model(language_code=result["language"], device=device)
+    # Languages without a torchaudio aligner use one from Hugging Face
+    from whisperx.alignment import DEFAULT_ALIGN_MODELS_HF, DEFAULT_ALIGN_MODELS_TORCH
+    aligner = None if detected_language in DEFAULT_ALIGN_MODELS_TORCH else DEFAULT_ALIGN_MODELS_HF.get(detected_language)
+    model_a, metadata = whisperx.load_align_model(
+        language_code=detected_language, device=device, model_name=fetch_model(aligner) if aligner else None)
     result = whisperx.align(result["segments"], model_a, metadata, vocal_audio_segment, device, return_char_alignments=False)
     result["language"] = detected_language
     align_time = time.time() - align_start_time

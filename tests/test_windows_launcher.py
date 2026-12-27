@@ -46,23 +46,36 @@ def test_app_output_reaches_the_console_and_the_log(tmp_path, capsys):
     assert sorted(capsys.readouterr().out.splitlines()) == ["second line", "中文与 café"]
 
 
-@pytest.mark.parametrize("usable,conda_name,expected", [
-    (("shared", "local", "conda"), "videolingo", "shared"),
-    (("local", "conda"), "videolingo", "local"),
-    (("conda",), "videolingo", "conda"),
-    (("conda",), "base", None),
-    ((), None, None),
+@pytest.mark.parametrize("usable,shared,conda_name,expected", [
+    (("shared", "local", "conda"), False, "videolingo", "local"),
+    (("shared", "local", "conda"), True, "videolingo", "shared"),
+    (("shared", "conda"), False, "videolingo", "conda"),
+    (("shared", "conda"), False, "base", None),  # the shared environment is used only on request
+    (("local",), True, None, None),
 ])
-def test_environment_order(monkeypatch, tmp_path, usable, conda_name, expected):
+def test_environment_order(monkeypatch, tmp_path, usable, shared, conda_name, expected):
     folders = {name: tmp_path / name for name in ("shared", "local", "conda")}
     monkeypatch.setattr(start, "SHARED_VENV", folders["shared"])
     monkeypatch.setattr(start, "LOCAL_VENV", folders["local"])
     monkeypatch.setenv("CONDA_PREFIX", str(folders["conda"]))
     monkeypatch.setenv("CONDA_DEFAULT_ENV", conda_name or "")
     monkeypatch.setattr(start, "python_version_ok", lambda exe: any(exe.is_relative_to(folders[name]) for name in usable))
-    found = start.find_environment()
+    found = start.find_environment(shared)
     assert (found and found[0]) == (folders[expected] if expected else None)
 
+
+def test_other_python_installations_stay_out(monkeypatch, tmp_path):
+    from setup_env import runtime_env, venv_python
+    python = venv_python(tmp_path)
+    python.parent.mkdir()
+    (tmp_path / "pyvenv.cfg").touch()
+    monkeypatch.setenv("PYTHONPATH", "elsewhere")
+    monkeypatch.setenv("PYTHONHOME", "elsewhere")
+    env = runtime_env(python)
+    assert "PYTHONPATH" not in env and "PYTHONHOME" not in env and env["PYTHONNOUSERSITE"] == "1"
+    assert env["PATH"].split(os.pathsep)[0] == str(python.parent)
+    assert env["VIRTUAL_ENV"] == str(tmp_path)
+    assert os.environ["PYTHONPATH"] == "elsewhere"  # nothing outside the new process changes
 
 @pytest.mark.parametrize("name,script", [("shared", "setup_env.py"), ("local", "setup_env.py"), ("conda", "installer.py")])
 def test_repair_uses_the_installer_of_the_environment(monkeypatch, tmp_path, name, script):

@@ -36,7 +36,7 @@ including CUDA 13-capable drivers, and CUDA 12.6 otherwise. With WhisperX instal
 CTranslate2's Windows build also needs CUDA 12 cuBLAS. Drivers can be newer than the runtime used by the app.
 CPU wheels are explicitly selected on non-NVIDIA Windows/Linux systems.
 FFmpeg and ffprobe are installed automatically by `installer.py` using
-`static-ffmpeg==3.0`. Setup downloads the platform's static binaries once and
+`ffmpeg_download.py`. Setup downloads the platform's static binaries once per computer and
 checks required filters and encoders. Startup and `--check` never download.
 The runtime prepends the managed directory to the current process PATH, so
 pydub, yt-dlp, Qwen, Demucs and child processes use the same tools.
