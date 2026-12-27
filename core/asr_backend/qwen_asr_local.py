@@ -489,10 +489,15 @@ def transcribe_window(run, raw, a, b, language, probes=None, offset=0.0, forced=
             sub_lang, sub_text = run(raw[a + sa:a + sb], language)
             reason = degeneration(sub_text)
             # A good neighbouring piece can hide a lost stretch of speech (#653).
-            # Check locally: silence and a spoken "None." are both legitimate.
-            if _normalized(sub_text) in ("", "none"):
+            # A sparse retry can be genuine silence or a few words. Compare it with
+            # probes of that piece only, using the same threshold as the full window.
+            normalized = _normalized(sub_text)
+            if not reason and (normalized in ("", "none") or
+                               len(normalized) < SPARSE_CHARS_PER_SECOND * (sb - sa) / SAMPLE_RATE):
                 local, _ = probe_window(run, raw, a + sa, a + sb, REPROBE_SECONDS)
-                reason = missed_speech(sub_text, [t for _, t in local])
+                same_language = [text for name, text in local if name == language]
+                reason = (degeneration(sub_text, same_language)
+                          or missed_speech(sub_text, [text for _, text in local]))
             if reason:
                 break
             pieces.append((a + sa, a + sb, sub_lang, sub_text))

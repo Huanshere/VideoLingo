@@ -359,7 +359,7 @@ def test_none_on_long_speech_retries_in_at_most_30_seconds(pipeline, language):
     assert [seg["text"] for seg in result["segments"]] == [speech] * len(retries)
 
 
-@pytest.mark.parametrize("answer", ["None.", ""])
+@pytest.mark.parametrize("answer", ["None.", "", "Hello."])
 def test_other_retry_pieces_cannot_hide_missing_speech(pipeline, answer):
     pipeline["audio"]["raw.wav"] = ramp(68.7, RAW_BASE)
 
