@@ -300,5 +300,6 @@
     "Speech recognition uses Qwen3-ASR by default. WhisperX is an optional second local backend.": "語音識別預設使用 Qwen3-ASR。WhisperX 是可選的第二個本地後端。",
     "It adds a few hundred MB of packages, and its model (about 3 GB) downloads on first use.": "它會增加幾百 MB 的套件，模型（約 3 GB）在首次使用時下載。",
     "You can add it later with: {command}": "以後想裝可以執行：{command}",
-    "Install WhisperX too? [y/N] ": "要同時安裝 WhisperX 嗎？[y/N] "
+    "Install WhisperX too? [y/N] ": "要同時安裝 WhisperX 嗎？[y/N] ",
+    "WhisperX is selected in config.yaml but not installed. Add it with: {command}": "config.yaml 選擇了 WhisperX，但沒有安裝。安裝命令：{command}"
 }

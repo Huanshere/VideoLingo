@@ -300,5 +300,6 @@
     "Speech recognition uses Qwen3-ASR by default. WhisperX is an optional second local backend.": "La reconnaissance vocale utilise Qwen3-ASR par défaut. WhisperX est un second moteur local facultatif.",
     "It adds a few hundred MB of packages, and its model (about 3 GB) downloads on first use.": "Il ajoute quelques centaines de Mo de paquets, et son modèle (environ 3 Go) est téléchargé à la première utilisation.",
     "You can add it later with: {command}": "Vous pourrez l'ajouter plus tard avec : {command}",
-    "Install WhisperX too? [y/N] ": "Installer aussi WhisperX ? [y/N] "
+    "Install WhisperX too? [y/N] ": "Installer aussi WhisperX ? [y/N] ",
+    "WhisperX is selected in config.yaml but not installed. Add it with: {command}": "WhisperX est sélectionné dans config.yaml, mais n'est pas installé. Ajoutez-le avec : {command}"
 }

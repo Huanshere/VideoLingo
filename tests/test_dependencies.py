@@ -465,6 +465,8 @@ def test_whisperx_model_list(monkeypatch):
     assert models.model_options('large-v3-turbo', 'de')[0] == 'large-v3'
     assert 'small.en' not in models.model_options('small.en', 'de')
     assert models.effective_model('distil-large-v3', 'auto') == 'large-v3'
+    assert models.effective_model('Systran/faster-distil-whisper-large-v3', 'fr') == 'large-v3'
+    assert models.effective_model('someone/whisper-large-v3-french-distil', 'fr') == 'someone/whisper-large-v3-french-distil'
     assert models.effective_model('small.en', 'en') == 'small.en'
 
 
@@ -656,6 +658,14 @@ def test_leftover_whisperx_does_not_block_qwen(monkeypatch):
     _patch_health_environment(monkeypatch, dict(_requirement_versions(('', '', '')), whisperx='3.8.6'))
     monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k: pytest.fail('Qwen must not probe TorchCodec'))
     assert installer.health_check(quiet=True, torch_backend='cpu') == 0
+
+
+def test_selected_whisperx_that_is_missing_does_not_block_the_app(monkeypatch, capsys):
+    _patch_health_environment(monkeypatch, _requirement_versions(('', '', '')))
+    monkeypatch.setattr(installer, 'whisperx_selected', lambda: True)
+    monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k: pytest.fail('nothing to probe'))
+    assert installer.health_check(torch_backend='cpu') == 0
+    assert 'uv run start.py --whisperx' in capsys.readouterr().out
 
 
 def test_missing_ffmpeg_is_reported_without_downloading(monkeypatch, capsys):

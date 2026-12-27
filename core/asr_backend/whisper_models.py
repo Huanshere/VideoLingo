@@ -21,8 +21,9 @@ SEARCHES = (
 
 
 def english_only(name):
-    name = name.lower()
-    return name.endswith(".en") or "distil" in name
+    """OpenAI's .en models and the official Distil-Whisper. Others may distil a model for any language."""
+    owner, _, leaf = name.lower().rpartition("/")
+    return leaf.endswith(".en") or ("distil" in leaf and owner in ("", "systran", "distil-whisper"))
 
 
 def usable(name, language):

@@ -603,7 +603,12 @@ def health_check(quiet: bool = False, require_demucs: bool = False, check_state:
                         "Run installer.py to remove it, and use a separate environment for WhisperX: {page}").format(page=WHISPERX_PAGE))
     # Our WhisperX path uses CLI decoding and passes waveforms to pyannote.
     # TorchCodec's optional filename decoder need not load for this to work.
-    if not errors and not quick and whisperx_selected():
+    probe_whisperx = not errors and not quick and whisperx_selected()
+    if probe_whisperx and package_version("whisperx") is None:
+        # The app still starts, and its sidebar offers Qwen3-ASR.
+        warnings.append(t("WhisperX is selected in config.yaml but not installed. Add it with: {command}").format(
+            command="uv run start.py --whisperx"))
+    elif probe_whisperx:
         problem = None
         try:
             probe = subprocess.run(
