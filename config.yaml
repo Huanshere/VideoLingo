@@ -1,7 +1,7 @@
 # * Settings marked with * are advanced settings that won't appear in the Streamlit page and can only be modified manually in config.py
 # recommend to set in streamlit page
 # -------------------
-# version: "3.1.1"
+# version: "3.2.0"
 # author: "Huanshere"
 # -------------------
 
@@ -36,8 +36,11 @@ whisper:
   backend: 'qwen'
   # *Qwen3-ASR size: "1.7b" (more accurate) or "0.6b" (faster, less memory)
   qwen_model: '1.7b'
-  # *Qwen engine: "auto" (MLX on Apple Silicon, qwen-asr/transformers elsewhere), "mlx" or "transformers"
+  # *Qwen engine: "auto" (MLX on Apple Silicon, qwen-asr/transformers elsewhere), "mlx", "transformers"
+  # or "audiocpp" (optional: a running audio.cpp server, see the start guide; never chosen by auto)
   qwen_engine: 'auto'
+  # *audio.cpp server address, used only when qwen_engine is "audiocpp"
+  audiocpp_url: 'http://127.0.0.1:8080'
   # *WhisperX only: large-v3. A name containing "turbo" (including large-v3-turbo) is
   # rewritten to large-v3 before loading. For zh, WhisperX forces Belle/large-v3 and ignores this.
   model: 'large-v3'
@@ -67,14 +70,18 @@ youtube:
 ytb_resolution: '1080'
 
 subtitle:
-  # *Maximum length of each subtitle line in characters
-  max_length: 75
-  # *Translated subtitles are slightly larger than source subtitles, affecting the reference length for subtitle splitting
-  target_multiplier: 1.2
+  # *Maximum width of a subtitle line as it is drawn: a Latin letter is about 1 and 80 is one full
+  # *landscape row (about 35 Chinese characters on the source row). The source line has to fit one row;
+  # *the translation, set larger, may wrap to two rows and is split above about 1.65 rows (46 Chinese characters, 130 Latin letters)
+  max_length: 80
+  # *Multiplies the width of the translation in that check: above 1 splits translations sooner
+  target_multiplier: 1.0
   # *Subtitles burned into the subtitle video and into the dubbed video [bilingual, translation, source]
   sub_video_subtitles: 'bilingual'
   dub_video_subtitles: 'translation'
-  # *Style of the burned-in subtitles. Colors are &HBBGGRR, &HAABBGGRR (AA is the transparency) or #RRGGBB. An empty font_name uses the default font of the system
+  # *Style of the burned-in subtitles. Colors are &HBBGGRR, &HAABBGGRR (AA is the transparency) or #RRGGBB.
+  # *An empty font_name uses the built-in typesetting: a font and size for each language, fetched into fonts/;
+  # *font_size then scales it (15 and 17 are its own sizes) and margin_v is not used. A font name sets every language in that font
   style:
     source:
       font_name: ''
@@ -126,7 +133,11 @@ sf_fish_tts:
   mode: "preset"
 
 # OpenAI TTS: the speech endpoint of OpenLux, or of another service with the API of OpenAI
+# OpenRouter uses a separate key and fixed Gemini Flash/Kore preset; legacy settings remain independent.
 openai_tts:
+  provider: 'openlux'
+  openrouter_api_key: ''
+  openrouter_voice: 'Kore'
   api_key: 'YOUR_302_API_KEY'
   voice: 'alloy'
   # *Base URL and model of the speech endpoint

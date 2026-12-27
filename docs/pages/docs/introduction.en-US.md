@@ -116,7 +116,6 @@ This project is licensed under the Apache 2.0 License. Special thanks to the fol
 
 ## 📬 Contact Us
 
-- Join our Discord: https://discord.gg/9F2G92CWPp
 - Submit [Issues](https://github.com/Huanshere/VideoLingo/issues) or [Pull Requests](https://github.com/Huanshere/VideoLingo/pulls) on GitHub
 - Follow me on Twitter: [@Huanshere](https://twitter.com/Huanshere)
 - Email me at: team@videolingo.io
