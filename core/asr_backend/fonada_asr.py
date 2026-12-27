@@ -24,7 +24,7 @@ API_URL = "https://api.fonada.ai/v1/speech-to-text"
 MODEL = "kapture_v3_1"
 CACHE_IDENTITY = f"{MODEL}:slots24:v2"
 PHRASE_IDENTITY = f"{MODEL}:utterance:v1"  # Reuse paid phrases from earlier runs.
-# Kapture 3.1 languages when this integration was written; Fonada validates the code itself.
+# Kapture 3.1 languages when this integration was written. Others stop before the audio is prepared.
 LANGUAGES = {
     "en": "English", "hi": "हिन्दी (Hindi / Hinglish)", "bn": "বাংলা (Bengali)",
     "gu": "ગુજરાતી (Gujarati)", "kn": "ಕನ್ನಡ (Kannada)", "ml": "മലയാളം (Malayalam)",
@@ -126,7 +126,7 @@ def configured_credentials():
     if not api_key or api_key.lower().startswith(("your_", "your ")):
         raise ValueError("Set whisper.fonada_api_key before using FonadaLabs ASR")
     language = str(load_key("whisper.language") or "").strip().lower()
-    if not language or language == "auto":
+    if language not in LANGUAGES:
         raise ValueError("FonadaLabs ASR needs an explicit recognition language "
                          f"(one of {', '.join(LANGUAGES)}); set whisper.language")
     return api_key, language

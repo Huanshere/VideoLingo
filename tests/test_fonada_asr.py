@@ -12,7 +12,7 @@ import requests
 from core import _2_asr as asr
 from core.asr_backend import fonada_asr, transcription_cache as cache
 from core.asr_backend.audio_preprocess import process_transcription
-from core._6_gen_sub import merge_shared_spans
+from core._6_gen_sub import get_sentence_timestamps, merge_shared_spans
 
 SR = fonada_asr.SAMPLE_RATE
 
@@ -51,7 +51,8 @@ class CredentialTests(unittest.TestCase):
     def test_missing_key_and_auto_language_fail_before_any_work(self):
         cases = [({"whisper.fonada_api_key": ""}, "fonada_api_key"),
                  ({"whisper.fonada_api_key": "your_key"}, "fonada_api_key"),
-                 ({"whisper.fonada_api_key": "k", "whisper.language": "auto"}, "explicit recognition language")]
+                 ({"whisper.fonada_api_key": "k", "whisper.language": "auto"}, "explicit recognition language"),
+                 ({"whisper.fonada_api_key": "k", "whisper.language": "zh"}, "explicit recognition language")]
         for config, expected in cases:
             with self.subTest(config=config), patch.object(
                 fonada_asr, "load_key_or", side_effect=lambda key, default, c=config: c.get(key, default)
@@ -269,6 +270,19 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(merged["Source"].tolist(), ["one two", "three"])
         self.assertEqual(merged["Translation"].tolist(), ["1 2", "3"])
         self.assertEqual(merged["timestamp"].tolist(), [(0.0, 4.0), (5.0, 6.0)])
+
+    def test_punctuation_between_lines_of_an_utterance_keeps_the_next_line_visible(self):
+        words = pd.DataFrame({"text": ["Hello", "world"], "start": [0.0, 0.0], "end": [4.0, 4.0]})
+        df = pd.DataFrame({"Source": ["Hello", "—", "world"], "Translation": ["你好", "—", "世界"]})
+        df["timestamp"] = get_sentence_timestamps(words, df)
+        merged = merge_shared_spans(df, words)
+        self.assertEqual(merged.to_dict("records"), [
+            {"Source": "Hello — world", "Translation": "你好—世界", "timestamp": (0.0, 4.0)}])
+
+    def test_tokens_without_a_duration_are_not_a_shared_utterance(self):
+        words = pd.DataFrame({"start": [0.0, 5.0, 5.0, 5.0], "end": [5.0, 5.0, 5.0, 6.0]})
+        df = pd.DataFrame({"Source": ["a b", "c d"], "timestamp": [(0.0, 5.0), (5.0, 6.0)]})
+        self.assertEqual(merge_shared_spans(df, words).to_dict("records"), df.to_dict("records"))
 
     def test_word_timed_lines_are_untouched(self):
         df = pd.DataFrame({"Source": ["a b", "c d"], "timestamp": [(0.0, 2.01), (2.0, 4.0)]})

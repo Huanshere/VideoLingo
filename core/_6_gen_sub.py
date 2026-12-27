@@ -5,6 +5,7 @@ from rich.panel import Panel
 from rich.console import Console
 import autocorrect_py as autocorrect
 from core.utils import *
+from core.utils.config_utils import get_text_joiner, join_words
 from core.utils.models import *
 from core.utils.srt import format_srt_time
 console = Console()
@@ -109,16 +110,26 @@ def merge_shared_spans(df, df_words):
     boundary separates them, and merge only lines confined to the same span.
     """
     sizes = df_words.groupby(["start", "end"]).size()
-    shared = set(sizes[sizes > 1].index)
+    shared = {(start, end) for start, end in sizes[sizes > 1].index if end > start}
     if not shared:
         return df
     spans = list(sizes.index)
     next_start = {a: b[0] for a, b in zip(spans, spans[1:])}
     previous_end = {b: a[1] for a, b in zip(spans, spans[1:])}
     text_columns = [c for c in ("Source", "Translation") if c in df.columns]
+
+    def append_text(last, row):
+        for column in text_columns:
+            parts = [p for p in (str(last[column]).strip(), str(row[column]).strip()) if p]
+            last[column] = join_words(parts, get_text_joiner("".join(parts)))
+
     rows = []
     for row in df.to_dict("records"):
         start, end = row['timestamp']
+        if rows and start == end and not remove_punctuation(str(row['Source'])):
+            # Punctuation inside a phrase has no time of its own: the next line would inherit its empty cue
+            append_text(rows[-1], row)
+            continue
         overlap = (start, rows[-1]['timestamp'][1]) if rows else None
         if overlap in shared:
             last = rows[-1]
@@ -128,8 +139,7 @@ def merge_shared_spans(df, df_words):
             elif before < previous_end.get(overlap, before) <= start:
                 last['timestamp'] = (before, previous_end[overlap])
             else:
-                for column in text_columns:
-                    last[column] = " ".join(p for p in (str(last[column]).strip(), str(row[column]).strip()) if p)
+                append_text(last, row)
                 last['timestamp'] = (before, max(boundary, end))
                 continue
         rows.append(row)
