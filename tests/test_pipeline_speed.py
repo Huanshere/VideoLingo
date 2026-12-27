@@ -33,13 +33,14 @@ def test_log_stays_a_json_list(log):
 
 
 @pytest.mark.parametrize("old", [
-    "", "[]", "\ufeff[]",
+    "", "  \n", "\ufeff", "[]", "\ufeff[]",
     '[\r\n    {"prompt": "old", "resp_type": "json", "resp": {"n": 9}}\r\n]',
     '[{"prompt": "old", "resp_type": "json", "resp": {"n": 9}}]   \n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n',
 ])
 def test_logs_of_earlier_versions_are_continued(log, old):
     log.parent.mkdir(parents=True)
     log.write_bytes(old.encode())
+    assert llm._load_cache("new", "json", "step") is False
     _save("new", {"n": 1})
     entries = json.loads(log.read_text(encoding="utf-8"))
     assert entries[-1]["prompt"] == "new" and len(entries) == 1 + ("old" in old)
@@ -54,8 +55,8 @@ def test_cache_follows_the_file_and_is_not_changed_by_callers(log, monkeypatch):
     answer["n"].append(2)
     llm._load_cache("p", "json", "step")["n"].append(3)
     parses = []
-    load = json.load
-    monkeypatch.setattr(llm.json, "load", lambda file: parses.append(1) or load(file))
+    load = json.loads
+    monkeypatch.setattr(llm.json, "loads", lambda data: parses.append(1) or load(data))
     assert llm._load_cache("p", "json", "step") == {"n": [1]}
     assert llm._load_cache("p", None, "step") is False
     assert not parses
@@ -71,11 +72,23 @@ def test_lines_are_placed_at_their_time(monkeypatch, tmp_path):
         Sine(440, sample_rate=rate).to_audio_segment(duration=500).export(files[number], format="wav")
     times = [[0.2504, 0.75], [1.0, 1.5], [2.0007, 2.5], [2.5, 3.0]]
     merged = merge.merge_audio_segments(files, times)  # line 1 is missing
-    assert (merged.frame_rate, merged.channels, len(merged)) == (24000, 1, 3001)
+    assert (merged.frame_rate, merged.channels, len(merged)) == (16000, 1, 3001)
     empty = merge.merge_audio_segments([str(tmp_path / "missing.wav")], [[0.0, 0.5]])
     assert (empty.frame_rate, len(empty)) == (16000, 0)
     assert merged[:250].rms == merged[760:2000].rms == 0
     assert min(merged[260:740].rms, merged[2010:2490].rms, merged[2510:2990].rms) > 1000
+
+
+def test_silent_first_clip_preserves_the_next_tone(monkeypatch, tmp_path):
+    import numpy as np
+    import core._11_merge_audio as merge
+    monkeypatch.setattr(merge, 'check_cancel', lambda: None)
+    a, b = tmp_path / 'silent.wav', tmp_path / 'tone.wav'
+    AudioSegment.silent(duration=100).export(a, format='wav').close()
+    Sine(7000, sample_rate=24000).to_audio_segment(duration=1000).export(b, format='wav').close()
+    merged = merge.merge_audio_segments([a, b], [(0, .1), (.1, 1.1)])
+    samples = merged[200:1000].get_array_of_samples()
+    assert np.argmax(abs(np.fft.rfft(samples))) * merged.frame_rate / len(samples) == 7000
 
 
 def test_duration_of_wav_files_needs_no_ffmpeg(monkeypatch, tmp_path):

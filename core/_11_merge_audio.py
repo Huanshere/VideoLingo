@@ -38,8 +38,8 @@ def get_audio_files(df):
     return audios
 
 def merge_audio_segments(audios, new_sub_times):
-    """Put every line at its time in the subtitles, in the sample rate of the first line."""
-    merged, sample_rate = bytearray(), None
+    """Put every line at its subtitle time, even after a low-rate silence placeholder."""
+    merged, sample_rate = bytearray(), 16000
 
     with Progress(SpinnerColumn(), TextColumn("[progress.description]{task.description}"), BarColumn(), TaskProgressColumn()) as progress:
         merge_task = progress.add_task("🎵 Merging audio segments...", total=len(audios))
@@ -52,13 +52,12 @@ def merge_audio_segments(audios, new_sub_times):
                 continue
 
             segment = AudioSegment.from_file(audio_file)
-            sample_rate = sample_rate or segment.frame_rate
             segment = segment.set_frame_rate(sample_rate).set_channels(1).set_sample_width(2)
             # Counted from the start, so rounding and lines of another length do not add up.
             merged.extend(bytes(max(0, round(start_time * sample_rate) * 2 - len(merged))))
             merged.extend(segment.raw_data)
 
-    return AudioSegment(data=bytes(merged), sample_width=2, frame_rate=sample_rate or 16000, channels=1)
+    return AudioSegment(data=bytes(merged), sample_width=2, frame_rate=sample_rate, channels=1)
 
 def write_srt(path, times, lines):
     with open(path, 'w', encoding='utf-8') as f:
@@ -101,9 +100,8 @@ def merge_full_audio():
     with console.status("[bold cyan]📝 Generating subtitle file...[/bold cyan]"):
         create_srt_subtitle()
     
-    if not audios or not os.path.exists(audios[0]):
-        console.print(f"[bold red]❌ Error: First audio file {audios[0] if audios else '<empty>'} does not exist![/bold red]")
-        return
+    if not any(os.path.isfile(path) for path in audios):
+        raise FileNotFoundError("No dubbed audio segments were generated")
     
     console.print("[bold cyan]🔄 Starting audio merge process...[/bold cyan]")
     merged_audio = merge_audio_segments(audios, new_sub_times)

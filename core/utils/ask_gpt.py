@@ -70,7 +70,8 @@ def _load_cache(prompt, resp_type, log_title):
             version, answers = _version(file), {}
             if version:
                 with open(file, 'r', encoding='utf-8-sig') as f:
-                    for item in json.load(f):
+                    raw = f.read().strip()
+                    for item in (json.loads(raw) if raw else []):
                         answers.setdefault((item["prompt"], item["resp_type"]), item["resp"])
             _answers[file] = (version, answers)
         return copy.deepcopy(answers.get((prompt, resp_type), False))
