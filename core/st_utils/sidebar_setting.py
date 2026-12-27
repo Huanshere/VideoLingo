@@ -289,6 +289,16 @@ def page_setting():
     with st.expander(t("Subtitles Settings"), expanded=True):
         subtitle_settings()
     with st.expander(t("Dubbing Settings"), expanded=True):
+        if not is_audio_only_input():
+            original_volume = int(load_key_or("dub_original_volume", 0))
+            volume = st.slider(
+                t("Original voice volume in dubbed video"), 0, 100, original_volume, format="%d%%",
+                help=t("Without vocal separation, this also adjusts the original background audio."),
+            )
+            if volume != original_volume:
+                update_key("dub_original_volume", volume, add_missing=True)
+                st.rerun()
+
         dubbing_settings()
 
 

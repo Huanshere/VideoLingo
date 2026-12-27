@@ -99,6 +99,7 @@ def test_final_video_merge_with_real_ffmpeg(tmp_path, monkeypatch, has_backgroun
     monkeypatch.setattr(merge, 'find_video_files', lambda: str(source))
     monkeypatch.setattr(merge, '_BACKGROUND_AUDIO_FILE', 'output/background.wav')
     monkeypatch.setattr(merge, 'load_key', {'burn_subtitles': True, 'ffmpeg_gpu': False}.__getitem__)
+    monkeypatch.setattr(merge, 'load_key_or', lambda key, default: default)
     monkeypatch.setattr(merge, 'check_cancel', lambda: None)
     monkeypatch.setattr(merge, 'get_subtitle_filter_candidates', lambda video, source, translation, width, height: [
         f"subtitles={translation}:force_style='FontSize=17,FontName=Arial'"])
@@ -112,6 +113,63 @@ def test_final_video_merge_with_real_ffmpeg(tmp_path, monkeypatch, has_backgroun
     assert abs(float(audio['duration']) - 6.0) < 0.1
     assert abs(float(video['duration']) - 6.0) < 0.1
     assert Path('output/normalized_dub.wav').is_file()
+
+
+@pytest.mark.parametrize('separated', [False, True])
+def test_original_volume_only_changes_the_requested_track(tmp_path, monkeypatch, separated):
+    import numpy as np
+    from core import _1_ytdlp, _12_dub_to_vid as merge
+
+    if not shutil.which('ffmpeg'):
+        pytest.skip('FFmpeg is required')
+    monkeypatch.chdir(tmp_path)
+    Path('output/audio').mkdir(parents=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x120:d=3',
+                    '-c:v', 'mpeg4', 'source.mp4'], check=True)
+    monkeypatch.setattr(_1_ytdlp, 'is_audio_only_input', lambda: False)
+    monkeypatch.setattr(merge, 'find_video_files', lambda: 'source.mp4')
+    monkeypatch.setattr(merge, 'check_cancel', lambda: None)
+
+    def tone(hz):
+        return Sine(hz, sample_rate=48000).to_audio_segment(duration=3000).apply_gain(-18)
+
+    voice, music, dub = map(tone, (440, 880, 1320))
+    voice.overlay(music).export(merge._RAW_AUDIO_FILE, format='mp3')
+    if separated:
+        voice.export(merge._VOCAL_AUDIO_FILE, format='mp3')
+        music.export(merge._BACKGROUND_AUDIO_FILE, format='mp3')
+    # The dub ends before the original soundtrack.
+    dub[:2400].export(merge.DUB_AUDIO, format='mp3')
+
+    def levels(volume):
+        config = 'burn_subtitles: false\nffmpeg_gpu: false\n'
+        if volume is not None:
+            config += f'dub_original_volume: {volume}\n'
+        Path('config.yaml').write_text(config, encoding='utf-8')
+        merge.merge_video_audio()
+        if volume:
+            tail = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', merge.DUB_VIDEO,
+                                            '-ss', '2.6', '-t', '0.2', '-f', 'f32le', '-'])
+            assert np.max(np.abs(np.frombuffer(tail, dtype='<f4')), initial=0) > 0.005
+        pcm = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', merge.DUB_VIDEO,
+                                       '-ss', '1', '-t', '1', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'])
+        # One second of audio gives one FFT bin per Hz.
+        samples = np.frombuffer(pcm, dtype='<f4')
+        assert len(samples) == 48000
+        return abs(np.fft.rfft(samples)[[440, 880, 1320]]) / len(samples)
+
+    off, low, high = levels(None), levels(15), levels(30)
+    assert off[0] < 0.001 < low[0]
+    assert high[0] == pytest.approx(2 * low[0], rel=0.06)
+    assert low[2] == pytest.approx(off[2], rel=0.06)
+    if separated:
+        assert low[1] == pytest.approx(off[1], rel=0.06)
+        assert off[1] > 0.001
+        music[:1200].export(merge._BACKGROUND_AUDIO_FILE, format='mp3').close()
+        assert levels(15)[2] >= low[2] * 0.9
+    else:
+        assert off[1] < 0.001 < low[1]
+        assert high[1] == pytest.approx(2 * low[1], rel=0.06)
 
 
 def test_reference_audio_uses_raw_track_without_demucs(tmp_path, monkeypatch):
@@ -138,3 +196,57 @@ def test_reference_audio_uses_raw_track_without_demucs(tmp_path, monkeypatch):
     clip, rate = sf.read(output / '1.wav')
     assert 0.49 <= len(clip) / rate <= 0.51
     assert abs(clip).max() > 0.1
+
+
+def test_remix_from_completed_video_reuses_dub_and_preserves_last_export(tmp_path, monkeypatch):
+    import numpy as np
+    from streamlit.testing.v1 import AppTest
+    from core import _12_dub_to_vid as merge
+    from core.utils.models import _TEXT_DONE_MARKER, _AUDIO_DONE_MARKER
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("FFmpeg is required")
+    root = Path(__file__).resolve().parents[1]
+    monkeypatch.chdir(tmp_path)
+    Path("docs").mkdir()
+    for name in ("logo.png", "logo.svg"):
+        shutil.copy(root / "docs" / name, "docs")
+    config = (root / "config.yaml").read_text(encoding="utf-8")
+    Path("config.yaml").write_text(config.replace("burn_subtitles: true", "burn_subtitles: false")
+                                  .replace("dub_original_volume: 0", ""), encoding="utf-8")
+    Path("output/audio").mkdir(parents=True)
+    source = Path("output/source.mp4")
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=160x120:d=2",
+                    "-c:v", "mpeg4", str(source)], check=True)
+    Sine(440, sample_rate=32000).to_audio_segment(duration=2000, volume=-12).export(
+        merge._RAW_AUDIO_FILE, format="mp3").close()
+    Sine(1320, sample_rate=16000).to_audio_segment(duration=1400, volume=-18).export(
+        merge.DUB_AUDIO, format="mp3").close()
+    dub = Path(merge.DUB_AUDIO).read_bytes()
+    video = Path(merge.DUB_VIDEO)
+    merge.merge_video_audio()
+    Path(_TEXT_DONE_MARKER).touch()
+    Path(_AUDIO_DONE_MARKER).touch()
+
+    def original_level():
+        pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(video), "-t", "1",
+                                       "-ac", "1", "-ar", "16000", "-f", "f32le", "-"])
+        return abs(np.fft.rfft(np.frombuffer(pcm, dtype="<f4"))[440]) / 16000
+
+    assert original_level() < 0.001
+    app = AppTest.from_file(str(root / "st.py"), default_timeout=30).run()
+    assert not app.exception
+    app.slider[0].set_value(30).run()
+    app.button(key="remix_video").click().run()
+    runner = app.session_state["_audio_runner"]
+    runner._thread.join(timeout=30)
+    assert runner.state in ("completed", "idle"), runner.error_msg
+    assert original_level() > 0.015
+    assert Path(merge.DUB_AUDIO).read_bytes() == dub
+
+    previous = video.read_bytes()
+    source.write_bytes(b"invalid video")
+    with pytest.raises(subprocess.CalledProcessError):
+        merge.merge_video_audio()
+    assert video.read_bytes() == previous
+    assert Path(_AUDIO_DONE_MARKER).exists()
