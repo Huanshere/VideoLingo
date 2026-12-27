@@ -164,8 +164,9 @@ class TaskRunner:
             self.state = "error"
         except StopTask:
             self.state = "stopped"
-        except Exception as e:
-            self.error_msg = str(e)
+        except (Exception, SystemExit) as e:  # a step that exits must not leave the task running forever
+            exited = isinstance(e, SystemExit) and not isinstance(e.code, str)
+            self.error_msg = f"The step exited with code {e.code or 0}" if exited else str(e)
             self.state = "error"
             traceback.print_exc()
         finally:

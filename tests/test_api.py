@@ -199,6 +199,60 @@ def test_cancellation_is_not_retried():
     assert calls == [1]
 
 
+def test_stop_ends_queued_requests_and_retries():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    first, calls = Event(), []
+
+    @except_handler("test", retry=3, delay=0)
+    def paid_request(i):
+        calls.append(i)
+        first.set()
+        runner.stop()
+        raise ValueError("bad reply")
+
+    def step():
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            futures = [executor.submit(paid_request, i) for i in range(5)]
+        for future in futures:
+            future.result()
+
+    runner = TaskRunner()
+    runner.start([("Split", step)])
+    assert first.wait(3)
+    runner._thread.join(3)
+    assert runner.state == "stopped" and calls == [0]
+
+
+@pytest.mark.parametrize("code, message", [
+    ("no subtitles", "no subtitles"), (1, "The step exited with code 1"), (None, "The step exited with code 0"),
+])
+def test_a_step_that_exits_ends_the_task(code, message):
+    runner = TaskRunner()
+    runner.start([("Burn", lambda: sys.exit(code))])
+    runner._thread.join(3)
+    assert (runner.state, runner.error_msg, runner.is_active) == ("error", message, False)
+
+
+def test_archives_of_the_same_name_do_not_replace_each_other(client):
+    for content in ("French", "German"):
+        input_file(client, "talk.mp4")
+        Path("output/trans.srt").write_text(content)
+        assert client.post("/archive").status_code == 202
+        assert finish(client)["state"] == "completed"
+    assert Path("history/talk/trans.srt").read_text() == "French"
+    assert Path("history/talk (2)/trans.srt").read_text() == "German"
+
+
+def test_archive_works_without_a_log_folder(client):
+    input_file(client)
+    Path("output/gpt_log").mkdir()
+    Path("output/gpt_log/default.json").write_text("[]")
+    assert client.post("/archive").status_code == 202
+    assert finish(client)["state"] == "completed"
+    assert Path("history/sample/gpt_log/default.json").exists()
+
+
 def test_serial_inputs_keep_distinct_archives(client):
     input_file(client, "first.mp4")
     input_file(client, "second.mp4", existing="archive")

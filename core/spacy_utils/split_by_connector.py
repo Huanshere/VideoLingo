@@ -135,12 +135,8 @@ def split_sentences_main(nlp):
         split_sentences = split_by_connectors(sentence.strip(), nlp = nlp)
         all_split_sentences.extend(split_sentences)
     
-    with open(SPLIT_BY_CONNECTOR_FILE, "w+", encoding="utf-8") as output_file:
-        for sentence in all_split_sentences:
-            output_file.write(sentence + "\n")
-        # do not add a newline at the end of the file
-        output_file.seek(output_file.tell() - 1, os.SEEK_SET)
-        output_file.truncate()
+    with open(SPLIT_BY_CONNECTOR_FILE, "w", encoding="utf-8") as output_file:
+        output_file.write("\n".join(all_split_sentences))
 
     # delete the original file
     os.remove(SPLIT_BY_COMMA_FILE)

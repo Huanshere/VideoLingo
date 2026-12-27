@@ -41,6 +41,7 @@ def tts_main(text, save_as, number, task_df):
     
     max_retries = 3
     for attempt in range(max_retries):
+        check_cancel()  # not every service checks it before a paid request
         try:
             if attempt >= max_retries - 1:
                 print("Asking GPT to correct text...")
@@ -80,6 +81,8 @@ def tts_main(text, save_as, number, task_df):
         except StopTask:
             raise
         except Exception as e:
+            if isinstance(e, NotImplementedError):
+                raise
             if attempt == max_retries - 1:
                 raise Exception(f"Failed to generate audio after {max_retries} attempts: {str(e)}")
             print(f"Attempt {attempt + 1} failed, retrying...")

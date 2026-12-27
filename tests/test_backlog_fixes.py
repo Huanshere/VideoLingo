@@ -215,11 +215,42 @@ def test_refer_audio_is_extracted_even_when_dub_segments_exist(monkeypatch, tmp_
 def test_refer_audio_is_skipped_when_references_exist(monkeypatch, tmp_path):
     refer, refers, _ = _refer_audio(monkeypatch, tmp_path)
     refers.mkdir()
+    for name in ("1.wav", "2.wav"):
+        (refers / name).write_bytes(b"existing")
+
+    refer.extract_refer_audio_main()
+
+    assert {path.name: path.read_bytes() for path in refers.iterdir()} == {"1.wav": b"existing", "2.wav": b"existing"}
+
+
+def test_interrupted_reference_extraction_is_completed(monkeypatch, tmp_path):
+    refer, refers, _ = _refer_audio(monkeypatch, tmp_path)
+    refers.mkdir()
     (refers / "1.wav").write_bytes(b"existing")
 
     refer.extract_refer_audio_main()
 
-    assert [path.name for path in refers.iterdir()] == ["1.wav"]
+    assert (refers / "1.wav").read_bytes() == b"existing"
+    assert (refers / "2.wav").stat().st_size > 0
+
+
+def test_half_a_reference_clip_is_written_again(monkeypatch, tmp_path):
+    refer, refers, _ = _refer_audio(monkeypatch, tmp_path)
+    write = refer.sf.write
+
+    def interrupted(path, *args, **kwargs):
+        with open(path, "wb") as file:
+            file.write(b"half")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(refer.sf, "write", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        refer.extract_refer_audio_main()
+    monkeypatch.setattr(refer.sf, "write", write)
+    refer.extract_refer_audio_main()
+
+    assert sorted(path.name for path in refers.iterdir()) == ["1.wav", "2.wav"]
+    assert all(path.read_bytes().startswith(b"RIFF") for path in refers.iterdir())
 
 
 # ------------------------------------------------------------------
@@ -302,6 +333,11 @@ def test_parse_json_response_rejects_a_reply_without_an_object(content):
     ("http://localhost:11434/v1/chat/completions", "http://localhost:11434/v1"),
     (" https://api.deepseek.com ", "https://api.deepseek.com/v1"),
     ("https://ark.cn-beijing.volces.com/api/v3/chat/completions", "https://ark.cn-beijing.volces.com/api/v3"),
+    ("ark.cn-beijing.volces.com", "https://ark.cn-beijing.volces.com/api/v3"),
+    ("https://spark-api-open.xf-yun.com/v1", "https://spark-api-open.xf-yun.com/v1"),
+    ("http://ark.local:8000/v1", "http://ark.local:8000/v1"),
+    ("https://ark.ap-southeast.bytepluses.com/api/v3", "https://ark.ap-southeast.bytepluses.com/api/v3"),
+    ("http://[::1", "http://[::1/v1"),  # still being typed in the sidebar
 ])
 def test_normalize_base_url(base_url, expected):
     assert _ask_gpt_module().normalize_base_url(base_url) == expected
@@ -338,7 +374,8 @@ def _check_api(monkeypatch, tmp_path, outcome, key="sk-test"):
               "api.model": "test-model", "api.llm_support_json": False}
     seen = {}
 
-    def fake_openai(api_key, base_url):
+    def fake_openai(api_key, base_url, *, max_retries):
+        assert max_retries == 0
         seen.update(api_key=api_key, base_url=base_url)
         return SimpleNamespace(chat=SimpleNamespace(completions=completions))
 
@@ -438,6 +475,23 @@ def test_split_by_mark_handles_text_longer_than_the_tokenizer_limit(tmp_path, mo
     lines = output.read_text(encoding="utf-8").splitlines()
     assert len(seen) > 1
     assert lines == [f"This is sentence number {i}." for i in range(6000)]
+
+
+def test_punctuation_on_its_own_stays_with_the_sentence_before_it(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import core.spacy_utils.split_by_mark  # noqa: F401
+    module = sys.modules["core.spacy_utils.split_by_mark"]
+
+    sentences = [SimpleNamespace(text=text) for text in ("你好", "。", "世界", "！", "再见")]
+    output = tmp_path / "split_by_mark.txt"
+    monkeypatch.setattr(module, "SPLIT_BY_MARK_FILE", str(output))
+    monkeypatch.setattr(module, "load_key", lambda key: "zh")
+    monkeypatch.setattr(module.pd, "read_excel", lambda path: pd.DataFrame({"text": ["你好"]}))
+
+    module.split_by_mark(lambda text: SimpleNamespace(has_annotation=lambda name: True, sents=sentences))
+
+    assert output.read_text(encoding="utf-8").split("\n") == ["你好。", "世界！", "再见", ""]
 
 
 # ------------------------------------------------------------------
@@ -665,6 +719,39 @@ def test_failed_polish_step_falls_back_to_the_direct_translation(monkeypatch):
 
     assert module.translate_lines("Hello.\nBye.", None, None, None, None) == ("你好。\n再见。", "Hello.\nBye.")
     assert calls == ["translate_faithfulness", "translate_expressiveness"]
+
+
+@pytest.mark.parametrize("direct", [None, 5, ["你好。"]])
+def test_translation_that_is_not_text_is_rejected_before_it_is_cached(monkeypatch, direct):
+    module, _ = _translate_lines(monkeypatch, {"translate_faithfulness": {"1": {"direct": direct}}}, reflect=False)
+
+    with pytest.raises(ValueError, match="not text"):
+        module.translate_lines("Hello.", None, None, None, None)
+
+
+def test_translation_does_not_need_the_original_back(monkeypatch):
+    module, _ = _translate_lines(monkeypatch, {"translate_faithfulness": {"1": {"direct": "你好。"}}}, reflect=False)
+
+    assert module.translate_lines("Hello.", None, None, None, None) == ("你好。", "Hello.")
+
+
+def test_repeated_chunks_keep_their_own_translations(monkeypatch, tmp_path):
+    import json
+    import core._4_2_translate as translate
+
+    (tmp_path / "terms.json").write_text(json.dumps({"theme": ""}), encoding="utf-8")
+    pd.DataFrame({"text": ["OK"]}).to_excel(tmp_path / "chunks.xlsx", index=False)
+    monkeypatch.setattr(translate, "_4_1_TERMINOLOGY", str(tmp_path / "terms.json"))
+    monkeypatch.setattr(translate, "_2_CLEANED_CHUNKS", str(tmp_path / "chunks.xlsx"))
+    monkeypatch.setattr(translate, "_4_2_TRANSLATION", str(tmp_path / "result.xlsx"))
+    monkeypatch.setattr(translate, "load_key", {"max_workers": 2, "min_trim_duration": 99}.__getitem__)
+    monkeypatch.setattr(translate, "split_chunks_by_chars", lambda chunk_size, max_i: ["OK", "OK"])
+    monkeypatch.setattr(translate, "translate_chunk", lambda chunk, chunks, theme, i: (i, chunk, ["好的", "行吧"][i]))
+    monkeypatch.setattr(translate, "align_timestamp", lambda text, table, *args, **kwargs: table.assign(duration=1))
+
+    translate.translate_all.__wrapped__()
+
+    assert pd.read_excel(tmp_path / "result.xlsx")["Translation"].tolist() == ["好的", "行吧"]
 
 
 def test_failed_faithful_translation_is_still_an_error(monkeypatch):

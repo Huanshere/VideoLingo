@@ -55,7 +55,7 @@ def test_previous_outputs_survive_failure(project, monkeypatch, failure):
         replace = merge.os.replace
 
         def fail_on_sub(src, dest):
-            if str(dest) == merge.DUB_SUB_FILE:
+            if Path(dest) == Path(merge.DUB_SUB_FILE):
                 raise OSError("disk full")
             replace(src, dest)
         monkeypatch.setattr(merge.os, "replace", fail_on_sub)
