@@ -193,7 +193,8 @@ def recognition_settings():
         }, default="qwen")
         if backend == "whisperx":
             if importlib.util.find_spec("whisperx") is None:
-                st.warning(t("WhisperX is not installed. Close VideoLingo and run `uv run start.py --whisperx` in its folder, or switch back to Qwen3-ASR."))
+                from installer import whisperx_command, whisperx_unsupported
+                st.warning(whisperx_unsupported(t) or t("WhisperX is not installed. Close VideoLingo and run `uv run start.py --whisperx` in its folder, or switch back to Qwen3-ASR.").replace("uv run start.py --whisperx", whisperx_command()))
             whisperx_model_settings()
     elif runtime == "elevenlabs":
         config_input(t("ElevenLabs API"), "whisper.elevenlabs_api_key")
