@@ -15,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from installer import whisperx_unsupported
 from runtime_libraries import configure_utf8_console
 from setup_env import LOCAL_VENV, SCRIPT_DIR as ROOT, SHARED_VENV, python_version_ok, runtime_env, venv_python
 from translations.translations import system_translate as t
@@ -75,6 +76,10 @@ def main() -> int:
     args = parser.parse_args()
     if args.check and args.whisperx:
         parser.error("argument --whisperx: not allowed with argument --check")
+
+    if args.whisperx and (reason := whisperx_unsupported()):
+        print(t("ERROR: {error}").format(error=reason))
+        return 1
 
     found = find_environment(args.shared)
     if args.check:

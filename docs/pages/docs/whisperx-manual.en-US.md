@@ -19,7 +19,7 @@ Answer `y` when the first install asks about WhisperX. To add it later, or to up
 uv run start.py --whisperx
 ```
 
-It installs the newest WhisperX release that fits the packages VideoLingo already uses, so PyTorch and the default Qwen3-ASR stay as they are. If a newer WhisperX needs a different PyTorch, the last release that fits is installed. If the installation fails, VideoLingo still starts with Qwen3-ASR. `setup_env.py --whisperx` and `installer.py --whisperx` do the same for custom environments, and `installer.py --upgrade` also updates an installed WhisperX.
+It installs the newest WhisperX release that fits the packages VideoLingo already uses, so PyTorch and the default Qwen3-ASR stay as they are. If you start VideoLingo with `--shared`, add it here too. If a newer WhisperX needs a different PyTorch, the last release that fits is installed. If the installation fails, VideoLingo still starts with Qwen3-ASR. `setup_env.py --whisperx` and `installer.py --whisperx` do the same for custom environments, and `installer.py --upgrade` also updates an installed WhisperX.
 
 If WhisperX is already installed in a separate environment on this computer, the packages still have to be installed here, because VideoLingo imports WhisperX in its own process. The models do not: set `HF_HOME` to the cache folder of that installation, and `large-v3`, the Belle model and the Hugging Face aligners (for example Chinese and Japanese) are reused instead of downloaded again. The English, French, German, Spanish and Italian aligners come from torchaudio and are stored under `TORCH_HOME` (default `~/.cache/torch`). To pre-place a complete local copy under `model_dir` instead, use `_model_cache/large-v3` (the model name), or `_model_cache/Belle-whisper-large-v3-zh-punct-fasterwhisper` when the recognition language is `zh`. See [Where files are stored](start.en-US.md#storage).
 
@@ -37,7 +37,7 @@ whisper:
   language: 'en'
 ```
 
-- Choose the model in the sidebar under **WhisperX model**, or set `whisper.model` to a faster-whisper name (`large-v3`, `medium`, ...) or the Hugging Face repo id of a CTranslate2 Whisper model. **Check for new models** gets the current list from Hugging Face (or `HF_ENDPOINT`). English-only models are listed only when the recognition language is English. Community models are not tested with VideoLingo.
+- Choose the model in the sidebar under **WhisperX model**, or set `whisper.model` to a faster-whisper name (`large-v3`, `medium`, ...) or the Hugging Face repo id of a CTranslate2 Whisper model. **Check for new models** gets the current list from Hugging Face (or `HF_ENDPOINT`). Known English-only models (`.en` names and Distil-Whisper) are listed only when the recognition language is English. Community models are not tested with VideoLingo.
 - A name containing `turbo` is rewritten to `large-v3` before loading, because turbo loops on repeated words in this pipeline, so turbo models are not listed. The cache key uses `large-v3` as well.
 - With recognition language `zh`, the WhisperX path forces `Huan69/Belle-whisper-large-v3-zh-punct-fasterwhisper` and ignores `whisper.model`.
 - If Chinese is detected while the recognition language is not `zh`, the WhisperX path stops and asks you to select Chinese explicitly.

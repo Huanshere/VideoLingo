@@ -67,6 +67,9 @@ def cache_key(media_file, whisper, demucs):
         "backend": backend, "qwen_model": whisper.get("qwen_model"),
         "qwen_engine": whisper.get("qwen_engine"),
     }
+    if whisper["runtime"] == "local" and backend == "qwen" and whisper.get("qwen_engine") == "audiocpp":
+        # Two servers may serve different weights under the same model ID.
+        identity["audiocpp_url"] = str(whisper.get("audiocpp_url") or "").rstrip("/")
     return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
 
 

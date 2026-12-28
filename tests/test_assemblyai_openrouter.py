@@ -105,7 +105,7 @@ def test_silence_has_no_segments(service):
 def test_languages_without_usable_timing_fail_before_preparing_audio(service, monkeypatch, language, message):
     # OpenRouter reports no language, and returns Chinese and Japanese as one word per clip
     service.settings["whisper.language"] = language
-    monkeypatch.setattr(asr, "load_key", lambda key: "assemblyai")
+    monkeypatch.setattr(asr, "load_key", lambda key: {"runtime": "assemblyai"})
     monkeypatch.setattr(asr, "find_media_file", lambda: pytest.fail("media was prepared"))
 
     with pytest.raises(ValueError, match=message):
@@ -135,7 +135,7 @@ def test_only_assemblyai_models_are_accepted(service):
 
 def test_missing_key_fails_before_preparing_audio(service, monkeypatch):
     service.settings["whisper.openrouter_api_key"] = ""
-    monkeypatch.setattr(asr, "load_key", lambda key: "assemblyai")
+    monkeypatch.setattr(asr, "load_key", lambda key: {"runtime": "assemblyai"})
     monkeypatch.setattr(asr, "find_media_file", lambda: pytest.fail("media was prepared"))
 
     with pytest.raises(ValueError, match="whisper.openrouter_api_key"):

@@ -1,3 +1,5 @@
+from functools import partial
+
 from core.utils import *
 from core.asr_backend.audio_preprocess import process_transcription, convert_video_to_audio, prepare_audio_for_asr, split_audio, save_results, normalize_audio_volume
 from core._1_ytdlp import find_media_file
@@ -37,13 +39,16 @@ def prepare_audio(media_file, media_type, demucs):
 
 @check_file_exists(_2_CLEANED_CHUNKS)
 def transcribe():
-    runtime = load_key("whisper.runtime")
+    # Use one snapshot for validation, cache identity and every local clip.
+    whisper = dict(load_key("whisper"))
+    runtime = whisper["runtime"]
     if runtime not in ("local", "elevenlabs", "mai", "assemblyai"):
         raise ValueError("Select local, elevenlabs, mai or assemblyai for whisper.runtime. The 302.ai WhisperX cloud service has been retired.")
-    if runtime == "local" and local_backend(load_key("whisper")) == "whisperx":
+    if runtime == "local" and local_backend(whisper) == "whisperx":
         from importlib.util import find_spec
         if find_spec("whisperx") is None:
-            raise RuntimeError(WHISPERX_NOT_INSTALLED)
+            from installer import whisperx_unsupported
+            raise RuntimeError(whisperx_unsupported() or WHISPERX_NOT_INSTALLED)
     if runtime == "mai":
         from core.asr_backend.mai_asr import configured_credentials
         configured_credentials()
@@ -54,7 +59,6 @@ def transcribe():
         assemblyai_openrouter.configured_language()
     # 1. prepare audio
     media_file, media_type = find_media_file()
-    whisper = dict(load_key("whisper"))
     demucs = load_key("demucs")
     if runtime == "local":
         whisper["backend"] = local_backend(whisper)
@@ -90,10 +94,11 @@ def transcribe():
     all_results = []
     language = None
     if runtime == "local" and whisper["backend"] == "qwen":
-        from core.asr_backend.qwen_asr_local import transcribe_audio as ts
+        ts = partial(qwen_asr_local.transcribe_audio, whisper=whisper)
         rprint(f"[cyan]🎤 Transcribing audio with local Qwen3-ASR {whisper['qwen_model']} + ForcedAligner...[/cyan]")
     elif runtime == "local":
-        from core.asr_backend.whisperX_local import transcribe_audio as ts
+        from core.asr_backend.whisperX_local import transcribe_audio
+        ts = partial(transcribe_audio, whisper=whisper)  # the sidebar can change the model during a run
         rprint("[cyan]🎤 Transcribing audio with local WhisperX...[/cyan]")
     elif runtime == "elevenlabs":
         from core.asr_backend.elevenlabs_asr import transcribe_audio_elevenlabs as ts
