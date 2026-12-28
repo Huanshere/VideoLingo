@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from installer import add_install_options, install_options
+from installer import add_install_options, install_options, whisperx_unsupported
 from package_manager import find_uv
 from runtime_libraries import configure_utf8_console
 from translations.translations import system_translate as t
@@ -159,6 +159,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     configure_utf8_console()
     args = build_parser().parse_args()
+    # Reject unsupported add-ons before --yes can replace a wrong-version environment.
+    if args.whisperx and (reason := whisperx_unsupported()):
+        raise SystemExit(t("ERROR: {error}").format(error=reason))
     target = Path(args.path).expanduser() if args.path else (SHARED_VENV if args.shared else LOCAL_VENV)
 
     print("=" * 60)

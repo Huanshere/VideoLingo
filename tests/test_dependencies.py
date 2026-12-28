@@ -369,7 +369,13 @@ def test_whisperx_is_installed_only_on_request(monkeypatch, tmp_path, flags, ins
     assert calls == ['https://mirror.example/simple'] * expected
 
 
-def test_whisperx_install_keeps_the_default_packages(monkeypatch):
+@pytest.mark.parametrize('system,machine', [('win32', 'AMD64'), ('linux', 'x86_64')])
+def test_whisperx_install_keeps_the_default_packages(monkeypatch, system, machine):
+    # Evaluate the actual requirements markers for a supported target, even on Apple Silicon.
+    import packaging.markers
+    env = packaging.markers.default_environment()
+    monkeypatch.setattr(packaging.markers, 'default_environment',
+                        lambda: {**env, 'sys_platform': system, 'platform_machine': machine})
     monkeypatch.setattr(installer, 'whisperx_unsupported', lambda: None)
     monkeypatch.setattr(installer, 'package_version', lambda name: '2.8.0+cu128')
     seen = {}
@@ -452,12 +458,34 @@ def test_setup_asks_about_whisperx_only_at_a_terminal(monkeypatch, flags, tty, a
     assert ('--whisperx' in calls[0]) is expected
 
 
+@pytest.mark.parametrize('machine', ['arm64', 'x86_64'])
+@pytest.mark.parametrize('entry', ['start', 'setup_env'])
+def test_mac_whisperx_refusal_preserves_existing_environment(monkeypatch, tmp_path, machine, entry):
+    # A wrong-version environment would otherwise be removed without prompting by --yes.
+    script = _load_script(entry)
+    marker = tmp_path / 'installed-package'
+    marker.write_text('keep me')
+    monkeypatch.setattr(installer.platform, 'system', lambda: 'Darwin')
+    monkeypatch.setattr(installer.platform, 'machine', lambda: machine)
+    monkeypatch.setattr(script, 'LOCAL_VENV', tmp_path)
+    monkeypatch.setattr(script, 'configure_utf8_console', lambda: None)
+    monkeypatch.setattr(script.sys, 'argv', [entry + '.py', '--whisperx'] + (['--yes'] if entry == 'setup_env' else []))
+    monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: pytest.fail('must not run environment commands'))
+    if entry == 'start':
+        assert script.main() == 1
+    else:
+        with pytest.raises(SystemExit, match='WhisperX'):
+            script.main()
+    assert marker.read_text() == 'keep me'
+
+
 @pytest.mark.parametrize('existing,flags,expected', [
     (False, [], ['--ask-whisperx']), (False, ['--whisperx'], ['--whisperx']),
     (True, [], None), (True, ['--whisperx'], ['--whisperx']),
 ])
 def test_start_passes_the_whisperx_choice_on(monkeypatch, tmp_path, existing, flags, expected):
     start = _load_script('start')
+    monkeypatch.setattr(installer.platform, 'system', lambda: 'Windows')
     monkeypatch.setattr(start, 'configure_utf8_console', lambda: None)
     monkeypatch.setattr(start, 'LOCAL_VENV', tmp_path)
     monkeypatch.setattr(start, 'SHARED_VENV', tmp_path / 'none')
