@@ -18,7 +18,7 @@ translation quality or JSON reliability. Enable JSON mode only if supported.
 | Better quality | `gpt-6-sol` | $0.074 | $0.37 |
 | Best quality | `claude-opus-5-5` | $0.71 | $3.53 |
 
-Other OpenAI-compatible providers also work, for example OpenRouter at `https://openrouter.ai/api/v1`, or a local compatible server. The application requires a non-empty key field even when that server does not authenticate requests; use a placeholder only for a server that explicitly ignores the key. Edge TTS requires network access and is not an offline synthesizer.
+Other OpenAI-compatible providers also work, for example OpenRouter at `https://openrouter.ai/api/v1`, TrustedRouter at `https://api.trustedrouter.com/v1`, or a local compatible server. The application requires a non-empty key field even when that server does not authenticate requests; use a placeholder only for a server that explicitly ignores the key. Edge TTS requires network access and is not an offline synthesizer.
 
 ### 2. **TTS API**
 VideoLingo provides multiple TTS integration methods. Here's a comparison (skip if only using translation without dubbing)
@@ -278,3 +278,9 @@ The local HTTP API replaces Excel batch mode and shares the Streamlit pipeline. 
 For optional OpenRouter TTS, choose **OpenRouter** in the TTS settings and enter an OpenRouter API key. This sends the text to OpenRouter and may incur charges. According to the [OpenRouter TTS documentation](https://openrouter.ai/docs/guides/overview/multimodal/tts), WAV is supported for Gemini TTS. The preset uses `google/gemini-2.5-flash-tts`, the `Kore` voice and WAV output at `https://openrouter.ai/api/v1/audio/speech`. Availability and pricing depend on OpenRouter; this integration has not been live-verified here.
 
 For manual configuration, set `tts_method: openai_tts`, `openai_tts.provider: openrouter`, and `openai_tts.openrouter_api_key`. The OpenRouter key is separate from `openai_tts.api_key`; `base_url`, `model`, and `voice` are legacy OpenLux/custom settings and do not override this preset. Only Kore is supported. To return to OpenLux, select it in the UI or set `provider: openlux`. An OpenRouter URL in the legacy `base_url` is rejected to prevent sending the legacy key to OpenRouter.
+
+### TrustedRouter speech preset
+
+For optional TrustedRouter TTS, choose **TrustedRouter** in the TTS settings and enter a [TrustedRouter API key](https://trustedrouter.com/console/api-keys?utm_source=videolingo). This sends the text to TrustedRouter and may incur charges. The preset uses `google/gemini-3.8-flash-tts`, the `Kore` voice and WAV output at `https://api.trustedrouter.com/v1/audio/speech`. Availability and pricing depend on TrustedRouter; this integration has not been live-verified here.
+
+For manual configuration, set `tts_method: openai_tts`, `openai_tts.provider: trustedrouter`, and `openai_tts.trustedrouter_api_key`. The key is separate from the OpenLux and OpenRouter keys, and a TrustedRouter URL in the legacy `base_url` is rejected, as for OpenRouter.

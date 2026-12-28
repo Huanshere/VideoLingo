@@ -4,6 +4,7 @@ from core.utils.config_utils import save_settings
 PROVIDERS = {
     "OpenLux": ("openai_tts",),
     "OpenRouter": ("openai_tts",),
+    "TrustedRouter": ("openai_tts",),
     "302.ai": ("f5tts",),
     "SiliconFlow": ("sf_fish_tts", "sf_cosyvoice2"),
     "Fish Audio": ("fish_audio",),
@@ -15,10 +16,13 @@ PROVIDERS = {
 KEY_PATHS = {
     "OpenLux": ("openai_tts.api_key",),
     "OpenRouter": ("openai_tts.openrouter_api_key",),
+    "TrustedRouter": ("openai_tts.trustedrouter_api_key",),
     "302.ai": ("f5tts.302_api",),
     "SiliconFlow": ("sf_fish_tts.api_key", "sf_cosyvoice2.api_key"),
     "Fish Audio": ("fish_audio.api_key",),
 }
+# Providers of openai_tts: name -> value of openai_tts.provider
+OPENAI_TTS_PROVIDERS = {"OpenLux": "", "OpenRouter": "openrouter", "TrustedRouter": "trustedrouter"}
 
 # ------------
 # Provider labels
@@ -55,9 +59,11 @@ def save_provider_key(provider, value):
     save_settings({path: value for path in KEY_PATHS[provider]})
 
 
-def is_openrouter_tts():
+def openai_tts_provider():
+    """Name of the provider that openai_tts uses."""
     from core.utils.config_utils import load_key_or
-    return str(load_key_or("openai_tts.provider", "")).strip().lower() == "openrouter"
+    value = str(load_key_or("openai_tts.provider", "")).strip().lower()
+    return next((name for name, saved in OPENAI_TTS_PROVIDERS.items() if saved == value), "OpenLux")
 
 
 def select_tts_method(labels):
@@ -68,7 +74,7 @@ def select_tts_method(labels):
     current = load_key("tts_method")
     provider = next((name for name, methods in PROVIDERS.items() if current in methods), None)
     if current == "openai_tts":
-        provider = "OpenRouter" if is_openrouter_tts() else "OpenLux"
+        provider = openai_tts_provider()
     chosen = st.selectbox(t("TTS Provider"), list(PROVIDERS),
                           index=list(PROVIDERS).index(provider) if provider else None,
                           format_func=provider_label)
@@ -85,9 +91,9 @@ def select_tts_method(labels):
                                 format_func=lambda method: labels[method])
     if selected is None:
         return None
-    if chosen in ("OpenLux", "OpenRouter") and chosen != provider:
+    if chosen in OPENAI_TTS_PROVIDERS and chosen != provider:
         save_settings({"tts_method": "openai_tts",
-                       "openai_tts.provider": "openrouter" if chosen == "OpenRouter" else ""})
+                       "openai_tts.provider": OPENAI_TTS_PROVIDERS[chosen]})
         st.rerun()
     if selected != current:
         update_key("tts_method", selected)

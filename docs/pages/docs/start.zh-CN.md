@@ -17,7 +17,7 @@ VideoLingo 使用大模型进行翻译，TTS 仅在配音时需要。服务商�
 | 质量更好 | `gpt-6-sol` | $0.074 | $0.37 |
 | 质量最好 | `claude-opus-5-5` | $0.71 | $3.53 |
 
-也可以使用其他兼容服务，例如 OpenRouter，地址填 `https://openrouter.ai/api/v1`，或使用本地兼容服务。即使服务不验证凭据，应用仍要求密钥字段非空，只有在服务明确忽略密钥时才使用占位值。Edge TTS 需要联网，不是离线语音合成。
+也可以使用其他兼容服务，例如 OpenRouter，地址填 `https://openrouter.ai/api/v1`；TrustedRouter，地址填 `https://api.trustedrouter.com/v1`；或使用本地兼容服务。即使服务不验证凭据，应用仍要求密钥字段非空，只有在服务明确忽略密钥时才使用占位值。Edge TTS 需要联网，不是离线语音合成。
 
 ### 2. **TTS 的 API**
 VideoLingo提供了多种 tts 接入方式，以下是对比（如不使用配音可跳过）
@@ -277,3 +277,9 @@ Excel 批处理已由本地 HTTP API 替代，与 Streamlit 共用处理流程�
 如需使用可选的 OpenRouter TTS，请在配音设置中选择 **OpenRouter**，并输入 OpenRouter API 密钥。文本会发送给 OpenRouter，可能产生费用。根据 [OpenRouter TTS 文档](https://openrouter.ai/docs/guides/overview/multimodal/tts)，Gemini TTS 支持 WAV 格式。该预设使用 `google/gemini-2.5-flash-tts` 模型和 `Kore` 音色，通过 `https://openrouter.ai/api/v1/audio/speech` 输出 WAV 音频。可用性和价格由 OpenRouter 决定；本项目尚未对这项集成做过实际联网验证。
 
 手动配置时，请设置 `tts_method: openai_tts`、`openai_tts.provider: openrouter`，并填写 `openai_tts.openrouter_api_key`。OpenRouter 密钥与 `openai_tts.api_key` 分开填写；`base_url`、`model` 和 `voice` 是 OpenLux/自定义服务的旧配置，不会覆盖这个预设。仅支持 Kore 音色。要切回 OpenLux，可在界面中选择它，或设置 `provider: openlux`。如果旧的 `base_url` 里填的是 OpenRouter 地址，程序会拒绝该配置，以免把旧密钥发送给 OpenRouter。
+
+### TrustedRouter 语音预设
+
+如需使用可选的 TrustedRouter TTS，请在配音设置中选择 **TrustedRouter**，并输入 [TrustedRouter API 密钥](https://trustedrouter.com/console/api-keys?utm_source=videolingo)。文本会发送给 TrustedRouter，可能产生费用。该预设使用 `google/gemini-3.8-flash-tts` 模型和 `Kore` 音色，通过 `https://api.trustedrouter.com/v1/audio/speech` 输出 WAV 音频。可用性和价格由 TrustedRouter 决定；本项目尚未对这项集成做过实际联网验证。
+
+手动配置时，请设置 `tts_method: openai_tts`、`openai_tts.provider: trustedrouter`，并填写 `openai_tts.trustedrouter_api_key`。该密钥与 OpenLux、OpenRouter 的密钥分开填写；与 OpenRouter 一样，如果旧的 `base_url` 里填的是 TrustedRouter 地址，程序会拒绝该配置。

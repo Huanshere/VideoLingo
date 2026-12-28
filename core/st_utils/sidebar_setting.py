@@ -4,7 +4,7 @@ import streamlit as st
 from translations.translations import translate as t
 from core._1_ytdlp import is_audio_only_input
 from core.st_utils.config_widgets import config_input, config_select, config_toggle
-from core.st_utils.tts_settings import is_openrouter_tts, select_tts_method
+from core.st_utils.tts_settings import openai_tts_provider, select_tts_method
 from core.utils import *
 from core.utils.ask_gpt import list_models, normalize_base_url
 from core.utils.config_utils import save_settings
@@ -246,8 +246,11 @@ def siliconflow_fish_settings():
 
 
 def openai_tts_settings():
-    if is_openrouter_tts():
+    provider = openai_tts_provider()
+    if provider == "OpenRouter":
         st.caption("OpenRouter: google/gemini-2.5-flash-tts · Kore")
+    elif provider == "TrustedRouter":
+        st.caption("TrustedRouter: google/gemini-3.8-flash-tts · Kore")
     else:
         config_input(t("OpenAI Voice"), "openai_tts.voice")
 

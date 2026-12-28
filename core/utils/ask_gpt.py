@@ -14,6 +14,7 @@ from openai import OpenAI
 from core.task_runner import TaskRunner
 from core.utils.config_utils import load_key, load_key_or
 from core.utils.openrouter import openrouter_headers
+from core.utils.trustedrouter import is_trustedrouter_url, list_text_models, trustedrouter_headers
 from rich import print as rprint
 from core.utils.decorator import NonRetryableError, except_handler
 
@@ -246,7 +247,7 @@ def normalize_base_url(base_url):
 @lru_cache(maxsize=4)
 def _client(api_key, base_url):
     """One client per service: requests share its open connections."""
-    headers = openrouter_headers(base_url)
+    headers = openrouter_headers(base_url) or trustedrouter_headers(base_url)
     # Only the outer retry loop checks for Stop and the current token budget.
     return OpenAI(api_key=api_key, base_url=base_url, max_retries=0, **({"default_headers": headers} if headers else {}))
 
@@ -255,6 +256,9 @@ def get_client():
 
 def list_models():
     """Names of the models that the configured service offers."""
+    base_url = normalize_base_url(load_key("api.base_url"))
+    if is_trustedrouter_url(base_url):  # its full list also has image, video, speech and embedding models
+        return list_text_models(base_url)
     return sorted(model.id for model in get_client().with_options(timeout=10, max_retries=0).models.list())
 
 # ------------
