@@ -83,8 +83,10 @@ def resolve_whisper_model(model_name, model_dir):
     return snapshot
 
 @except_handler("WhisperX processing error:")
-def transcribe_audio(raw_audio_file, vocal_audio_file, start, end):
-    WHISPER_LANGUAGE = load_key("whisper.language")
+def transcribe_audio(raw_audio_file, vocal_audio_file, start, end, whisper=None):
+    """whisper: settings read once for all clips, the same ones that the transcription cache uses."""
+    whisper = whisper or load_key("whisper")
+    WHISPER_LANGUAGE = whisper["language"]
     device = "cuda" if torch.cuda.is_available() else "cpu"
     rprint(f"🚀 Starting WhisperX using device: {device} ...")
     
@@ -99,7 +101,7 @@ def transcribe_audio(raw_audio_file, vocal_audio_file, start, end):
         rprint(f"[cyan]📦 Batch size:[/cyan] {batch_size}, [cyan]⚙️ Compute type:[/cyan] {compute_type}")
     rprint(f"[green]▶️ Starting WhisperX for segment {start:.2f}s to {end:.2f}s...[/green]")
     
-    model_name = effective_model(load_key_or('whisper.model', None), WHISPER_LANGUAGE)
+    model_name = effective_model(whisper.get('model'), WHISPER_LANGUAGE)
     if model_name == BELLE:
         local_model = Path(MODEL_DIR) / Path(BELLE).name
         if local_model.is_dir():
