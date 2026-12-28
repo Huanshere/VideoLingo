@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from installer import add_install_options, install_options
+from installer import add_install_options, install_options, whisperx_unsupported
 from package_manager import find_uv
 from runtime_libraries import configure_utf8_console
 from translations.translations import system_translate as t
@@ -130,7 +130,7 @@ def run_installer(python_exe: Path, args: argparse.Namespace) -> None:
         env=runtime_env(python_exe))
 
 
-def ask_whisperx(args: argparse.Namespace) -> None:
+def ask_whisperx(args: argparse.Namespace, command: str = "uv run start.py --whisperx") -> None:
     """Offer the optional WhisperX backend, but only to a person at a terminal; the default is no."""
     if args.whisperx or (args.yes and not args.ask_whisperx):
         return
@@ -138,7 +138,7 @@ def ask_whisperx(args: argparse.Namespace) -> None:
         return
     print("\n  " + t("Speech recognition uses Qwen3-ASR by default. WhisperX is an optional second local backend."))
     print("  " + t("It adds a few hundred MB of packages, and its model (about 3 GB) downloads on first use."))
-    print("  " + t("You can add it later with: {command}").format(command="uv run start.py --whisperx"))
+    print("  " + t("You can add it later with: {command}").format(command=command))
     try:
         args.whisperx = input("  " + t("Install WhisperX too? [y/N] ")).strip().lower() in ("y", "yes")
     except EOFError:
@@ -159,6 +159,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     configure_utf8_console()
     args = build_parser().parse_args()
+    # Reject unsupported add-ons before --yes can replace a wrong-version environment.
+    if args.whisperx and (reason := whisperx_unsupported()):
+        raise SystemExit(t("ERROR: {error}").format(error=reason))
     target = Path(args.path).expanduser() if args.path else (SHARED_VENV if args.shared else LOCAL_VENV)
 
     print("=" * 60)
@@ -174,13 +177,13 @@ def main() -> None:
         command = f"{python_exe} {SCRIPT_DIR / 'installer.py'} --yes"
         print("\n  " + t("The dependencies were not installed. To install them later: {command}").format(command=command))
         return
-    ask_whisperx(args)
-    run_installer(python_exe, args)
-    command = "uv run start.py"
-    if target == SHARED_VENV:
-        command += " --shared"
-    elif target != LOCAL_VENV:
+    command = "uv run start.py" + (" --shared" if target == SHARED_VENV else "")
+    add_whisperx = f"{command} --whisperx"
+    if target not in (SHARED_VENV, LOCAL_VENV):
         command = f'"{python_exe}" -m streamlit run st.py'
+        add_whisperx = f'"{python_exe}" installer.py --whisperx'
+    ask_whisperx(args, add_whisperx)
+    run_installer(python_exe, args)
     print("\n  " + t("Setup complete. Start with: {command}").format(command=command))
 
 

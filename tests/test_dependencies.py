@@ -369,7 +369,13 @@ def test_whisperx_is_installed_only_on_request(monkeypatch, tmp_path, flags, ins
     assert calls == ['https://mirror.example/simple'] * expected
 
 
-def test_whisperx_install_keeps_the_default_packages(monkeypatch):
+@pytest.mark.parametrize('system,machine', [('win32', 'AMD64'), ('linux', 'x86_64')])
+def test_whisperx_install_keeps_the_default_packages(monkeypatch, system, machine):
+    # Evaluate the actual requirements markers for a supported target, even on Apple Silicon.
+    import packaging.markers
+    env = packaging.markers.default_environment()
+    monkeypatch.setattr(packaging.markers, 'default_environment',
+                        lambda: {**env, 'sys_platform': system, 'platform_machine': machine})
     monkeypatch.setattr(installer, 'whisperx_unsupported', lambda: None)
     monkeypatch.setattr(installer, 'package_version', lambda name: '2.8.0+cu128')
     seen = {}
@@ -379,7 +385,16 @@ def test_whisperx_install_keeps_the_default_packages(monkeypatch):
         seen.update(packages=packages, constraints=Path(options[1]).read_text(encoding='utf-8').splitlines())
 
     monkeypatch.setattr(installer, 'install_packages', install)
+    monkeypatch.setattr(installer.metadata, 'distributions', lambda: [
+        _fake_distribution('qwen-asr', 'transformers==4.57.6', 'gradio[oauth]>=5', 'vllm==0.14.0; extra == "vllm"'),
+        _fake_distribution('gradio', 'pillow<13.0,>=8.0'),
+        _fake_distribution('pyannote.audio', 'torchcodec==0.7'),  # an older WhisperX stack may be updated
+        _fake_distribution('VideoLingo', 'whisperx<3.8'),          # stale project metadata
+    ])
     assert installer.install_whisperx()
+    # A newer WhisperX or one of its packages must not replace what the default install needs.
+    assert {'transformers==4.57.6', 'gradio>=5', 'pillow<13.0,>=8.0'} <= set(seen['constraints'])
+    assert not [line for line in seen['constraints'] if line.startswith(('vllm', 'torchcodec', 'whisperx'))]
     assert 'whisperx>=3.8.6' in seen['packages']  # no upper bound: the newest release that fits
     assert 'torch==2.8.0+cu128' in seen['constraints']
     assert any(line.startswith('transformers') and '<5' in line for line in seen['constraints'])
@@ -392,6 +407,37 @@ def test_whisperx_is_refused_on_macs(monkeypatch, capsys, apple, intel):
     monkeypatch.setattr(installer, 'install_packages', lambda *a, **k: pytest.fail('nothing may be installed'))
     assert not installer.install_whisperx()
     assert 'Warning: WhisperX' in capsys.readouterr().out
+    # The whole command must stop before the step that removes WhisperX for MLX.
+    monkeypatch.setattr(installer, 'unsupported_platform', lambda: None)
+    monkeypatch.setattr(installer, 'choose_package_sources', lambda args: pytest.fail('nothing may change'))
+    monkeypatch.setattr(installer.package_manager, 'uninstall', lambda *a, **k: pytest.fail('nothing may be removed'))
+    assert installer.main(['--whisperx']) == 1
+    assert 'ERROR: WhisperX' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('flags,version,expected', [
+    (['--whisperx'], '{}+cpu', 'cpu'), (['--whisperx'], '{}+cu126', 'cu126'),
+    (['--whisperx', '--force'], '{}+cpu', 'auto'), (['--whisperx'], None, 'auto'), ([], '{}+cpu', 'auto'),
+])
+def test_adding_whisperx_keeps_a_working_pytorch(monkeypatch, tmp_path, flags, version, expected):
+    _stub_install(monkeypatch, tmp_path)
+    monkeypatch.setattr(installer, 'whisperx_unsupported', lambda: None)
+    monkeypatch.setattr(installer, 'install_whisperx', lambda index: True)
+    monkeypatch.setattr(installer, 'detect_nvidia_gpu', lambda: True)
+    versions = installer.torch_versions()
+    monkeypatch.setattr(installer, 'package_version', lambda name: version and version.format(versions.get(name, '1.0')))
+    used = []
+    monkeypatch.setattr(installer, 'install_torch', lambda force, backend, mirror: used.append(backend))
+    monkeypatch.setattr(installer, 'health_check', lambda torch_backend, **kwargs: used.append(torch_backend) or 0)
+    assert installer.install_all(installer.build_parser().parse_args(flags)) == 0
+    assert used == [expected] * 2
+
+
+def test_whisperx_command_names_the_running_environment(monkeypatch, tmp_path):
+    monkeypatch.setattr(installer.sys, 'prefix', str(ROOT / '.venv'))
+    assert installer.whisperx_command() == 'uv run start.py --whisperx'
+    monkeypatch.setattr(installer.sys, 'prefix', str(tmp_path))
+    assert installer.whisperx_command() == f'"{installer.sys.executable}" installer.py --whisperx'
 
 
 @pytest.mark.parametrize('flags,tty,answer,expected', [
@@ -412,12 +458,34 @@ def test_setup_asks_about_whisperx_only_at_a_terminal(monkeypatch, flags, tty, a
     assert ('--whisperx' in calls[0]) is expected
 
 
+@pytest.mark.parametrize('machine', ['arm64', 'x86_64'])
+@pytest.mark.parametrize('entry', ['start', 'setup_env'])
+def test_mac_whisperx_refusal_preserves_existing_environment(monkeypatch, tmp_path, machine, entry):
+    # A wrong-version environment would otherwise be removed without prompting by --yes.
+    script = _load_script(entry)
+    marker = tmp_path / 'installed-package'
+    marker.write_text('keep me')
+    monkeypatch.setattr(installer.platform, 'system', lambda: 'Darwin')
+    monkeypatch.setattr(installer.platform, 'machine', lambda: machine)
+    monkeypatch.setattr(script, 'LOCAL_VENV', tmp_path)
+    monkeypatch.setattr(script, 'configure_utf8_console', lambda: None)
+    monkeypatch.setattr(script.sys, 'argv', [entry + '.py', '--whisperx'] + (['--yes'] if entry == 'setup_env' else []))
+    monkeypatch.setattr(subprocess, 'run', lambda *a, **kw: pytest.fail('must not run environment commands'))
+    if entry == 'start':
+        assert script.main() == 1
+    else:
+        with pytest.raises(SystemExit, match='WhisperX'):
+            script.main()
+    assert marker.read_text() == 'keep me'
+
+
 @pytest.mark.parametrize('existing,flags,expected', [
     (False, [], ['--ask-whisperx']), (False, ['--whisperx'], ['--whisperx']),
     (True, [], None), (True, ['--whisperx'], ['--whisperx']),
 ])
 def test_start_passes_the_whisperx_choice_on(monkeypatch, tmp_path, existing, flags, expected):
     start = _load_script('start')
+    monkeypatch.setattr(installer.platform, 'system', lambda: 'Windows')
     monkeypatch.setattr(start, 'configure_utf8_console', lambda: None)
     monkeypatch.setattr(start, 'LOCAL_VENV', tmp_path)
     monkeypatch.setattr(start, 'SHARED_VENV', tmp_path / 'none')
@@ -470,6 +538,9 @@ def test_whisperx_model_list(monkeypatch):
     assert models.effective_model('Systran/faster-distil-whisper-large-v3', 'fr') == 'large-v3'
     assert models.effective_model('someone/whisper-large-v3-french-distil', 'fr') == 'someone/whisper-large-v3-french-distil'
     assert models.effective_model('small.en', 'en') == 'small.en'
+    assert models.effective_model('someone/whisper-small.en-ct2', 'fr') == 'large-v3'
+    for own in (r'C:\distil\french', 'C:/distil/french', 'distil-fr', './distil-fr', 'someone/whisper.english-and-french'):
+        assert models.effective_model(own, 'fr') == own
 
 
 def test_whisperx_model_list_falls_back_to_the_mirror(monkeypatch):
@@ -683,8 +754,13 @@ def test_selected_whisperx_that_is_missing_does_not_block_the_app(monkeypatch, c
     _patch_health_environment(monkeypatch, _requirement_versions(('', '', '')))
     monkeypatch.setattr(installer, 'whisperx_selected', lambda: True)
     monkeypatch.setattr(installer.subprocess, 'run', lambda *a, **k: pytest.fail('nothing to probe'))
+    monkeypatch.setattr(installer, 'whisperx_unsupported', lambda: None)
     assert installer.health_check(torch_backend='cpu') == 0
-    assert 'uv run start.py --whisperx' in capsys.readouterr().out
+    assert installer.whisperx_command() in capsys.readouterr().out
+    monkeypatch.setattr(installer, 'whisperx_unsupported', lambda: 'not on this Mac')
+    assert installer.health_check(torch_backend='cpu') == 0
+    output = capsys.readouterr().out
+    assert 'not on this Mac' in output and '--whisperx' not in output
 
 
 def test_missing_ffmpeg_is_reported_without_downloading(monkeypatch, capsys):

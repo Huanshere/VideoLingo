@@ -1102,6 +1102,48 @@ def test_audiocpp_uses_windows_its_aligner_accepts(pipeline, monkeypatch):
     assert sum(lengths) == pytest.approx(200) and max(lengths) <= qwen.AUDIOCPP_WINDOW_SECONDS < 115
 
 
+def test_qwen_keeps_run_settings_across_clips_and_cache(tmp_path, monkeypatch, audiocpp):
+    from core import _2_asr as asr
+
+    monkeypatch.chdir(tmp_path)
+    media = tmp_path / "input.wav"
+    media.write_bytes(b"same media")
+    initial = dict(runtime="local", backend="qwen", language="en", qwen_model="1.7b",
+                   qwen_engine="audiocpp", audiocpp_url="http://first")
+    current = initial.copy()
+    config = {"whisper": current, "whisper.runtime": "local", "demucs": False}
+
+    def clips(*args):
+        yield 0, 1
+        current.update(language="zh", qwen_model="0.6b", qwen_engine="mlx", audiocpp_url="http://other")
+        yield 1, 2
+
+    monkeypatch.setattr(asr, "load_key", config.__getitem__)
+    monkeypatch.setattr(asr, "find_media_file", lambda: (media, "audio"))
+    monkeypatch.setattr(asr, "prepare_audio", lambda *args: asr._RAW_AUDIO_FILE)
+    monkeypatch.setattr(asr, "split_audio", clips)
+    monkeypatch.setattr(asr, "update_key", lambda *args: None)
+    monkeypatch.setattr(asr, "save_results", lambda df: None)
+    monkeypatch.setattr(qwen, "load_key_or", lambda key, default: current.get(key.split(".")[-1], default))
+    monkeypatch.setattr(qwen, "_model_source", lambda repo: pytest.fail(f"unexpected model download: {repo}"))
+    monkeypatch.setattr(qwen, "load_key", lambda key: current[key.split(".")[-1]])
+    monkeypatch.setattr(qwen, "load_audio_segment", lambda *args: CLIPS[0])
+    monkeypatch.setattr(qwen, "trim_speech_windows", lambda raw, windows: windows)
+    asr.transcribe.__wrapped__()
+    entry = cache.read_result(cache.cache_key(media, initial, False), "complete")
+    assert entry["language"] == "en"
+    assert [s["start"] for s in entry["result"]["segments"]] == [0.1, 1.1]
+    assert [(url, model, request["language"]) for url, model, request, _ in audiocpp] == [
+        ("http://first/v1/tasks/run", "Qwen3-ASR-1.7B", "English"),
+        ("http://first/v1/tasks/run", "Qwen3-ForcedAligner-0.6B", "English"),
+    ] * 2
+    assert cache.read_result(cache.cache_key(media, current, False), "complete") is None
+    assert cache.cache_key(media, dict(initial, audiocpp_url="http://other"), False) != cache.cache_key(media, initial, False)
+    current.update(initial)
+    monkeypatch.setattr(asr, "split_audio", lambda *args: pytest.fail("expected the completed cache"))
+    asr.transcribe.__wrapped__()
+
+
 # ------------------------------------------------------------------
 # Optional Oruk Fourier 2B (English-only, CC BY-NC 4.0)
 # ------------------------------------------------------------------

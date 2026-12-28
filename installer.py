@@ -107,6 +107,7 @@ def import_ok(module: str) -> bool:
 
 
 def requirements_hash() -> str:
+    """Any edit of requirements.txt, also of a comment, updates the packages of every installation."""
     h = hashlib.sha256()
     h.update(REQUIREMENTS.read_bytes())
     versions = torch_versions()
@@ -431,7 +432,8 @@ def install_demucs(force: bool = False, require: bool = False, index: str | None
         raise RuntimeError(t("Demucs could not be installed."))
 
 
-def whisperx_unsupported() -> str | None:
+def whisperx_unsupported(t=t) -> str | None:
+    """Why this computer cannot add WhisperX. The sidebar passes the translation of its own language."""
     if apple_silicon():
         return t("WhisperX cannot share an environment with the default speech recognition on Apple Silicon. "
                  "Use a separate environment for it: {page}").format(page=WHISPERX_PAGE)
@@ -440,20 +442,41 @@ def whisperx_unsupported() -> str | None:
     return None
 
 
+def whisperx_command() -> str:
+    """How to add WhisperX to the environment that runs this script."""
+    if Path(sys.prefix).resolve() == ROOT / ".venv":
+        return "uv run start.py --whisperx"
+    return f'"{sys.executable}" installer.py --whisperx'
+
+
+def whisperx_constraints() -> list[str]:
+    """Versions that keep PyTorch and every package outside the WhisperX stack working."""
+    from packaging.requirements import InvalidRequirement, Requirement
+    constraints = {f"{name}=={package_version(name)}" for name in TORCH_PACKAGES}
+    raw_requirements = read_base_requirements()
+    for dist in metadata.distributions():
+        if canonical_name(dist.metadata["Name"] or "") not in (*WHISPERX_ONLY_PACKAGES, "videolingo"):
+            raw_requirements += dist.requires or []
+    for raw in raw_requirements:
+        try:
+            req = Requirement(raw)
+        except InvalidRequirement:
+            continue
+        if req.specifier and (not req.marker or req.marker.evaluate({"extra": ""})):
+            constraints.add(f"{req.name}{req.specifier}")  # constraints cannot have extras
+    return sorted(constraints)
+
+
 def install_whisperx(index: str | None = None) -> bool:
-    """Add WhisperX without changing the packages of the default install."""
+    """Add WhisperX without breaking the packages of the default install."""
     print("\n" + t("Install WhisperX (optional)"))
     reason = whisperx_unsupported()
     if reason:
         warn(reason)
         return False
-    from packaging.requirements import Requirement
-    constraints = [f"{name}=={package_version(name)}" for name in TORCH_PACKAGES]
-    for req in map(Requirement, read_base_requirements()):  # constraints cannot have extras
-        constraints.append(f"{req.name}{req.specifier}" + (f"; {req.marker}" if req.marker else ""))
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "constraints.txt"
-        path.write_text("\n".join(constraints) + "\n", encoding="utf-8")
+        path.write_text("\n".join(whisperx_constraints()) + "\n", encoding="utf-8")
         ok = install_optional(WHISPERX_REQUIREMENTS, retries=2, index=index, upgrade=True,
                               options=["--constraint", str(path)])
     if ok:
@@ -461,7 +484,7 @@ def install_whisperx(index: str | None = None) -> bool:
             version=package_version("whisperx")))
     else:
         print("  " + t("WhisperX was not installed; the default Qwen3-ASR still works. Try again with: {command}").format(
-            command="uv run start.py --whisperx"))
+            command=whisperx_command()))
     return ok
 
 
@@ -606,8 +629,8 @@ def health_check(quiet: bool = False, require_demucs: bool = False, check_state:
     probe_whisperx = not errors and not quick and whisperx_selected()
     if probe_whisperx and package_version("whisperx") is None:
         # The app still starts, and its sidebar offers Qwen3-ASR.
-        warnings.append(t("WhisperX is selected in config.yaml but not installed. Add it with: {command}").format(
-            command="uv run start.py --whisperx"))
+        warnings.append(whisperx_unsupported() or t(
+            "WhisperX is selected in config.yaml but not installed. Add it with: {command}").format(command=whisperx_command()))
     elif probe_whisperx:
         problem = None
         try:
@@ -724,9 +747,14 @@ def install_all(args: argparse.Namespace) -> int:
         reason = t("VideoLingo needs Python 3.12. Run setup_env.py.")
     elif not reason and platform.system() == "Darwin" and args.torch_backend not in ("auto", "cpu"):
         reason = t("macOS has no CUDA version of PyTorch.")
+    if args.whisperx and not reason:
+        reason = whisperx_unsupported()  # before anything changes: on Apple Silicon the next steps remove WhisperX
     if reason:
         print(t("ERROR: {error}").format(error=reason))
         return 1
+    if args.whisperx and args.torch_backend == "auto" and not args.force:
+        # Adding WhisperX must not replace a working PyTorch, such as a CPU build chosen on a computer with a GPU.
+        args.torch_backend = next((build for build in torch_builds() if torch_ready(build)), "auto")
     sources = choose_package_sources(args)
     install_bootstrap(sources.pypi)
     install_torch(force=args.force, backend=args.torch_backend, mirror=sources.torch)

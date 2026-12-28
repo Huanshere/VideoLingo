@@ -686,11 +686,11 @@ def _wav_base64(clip):
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
-def _audiocpp(model, request):
+def _audiocpp(model, request, url=None):
     """POST one request to the audio.cpp server's generic task route and return its JSON result."""
     import requests
     check_cancel()
-    url = str(load_key_or("whisper.audiocpp_url", AUDIOCPP_URL)).rstrip("/")
+    url = str(load_key_or("whisper.audiocpp_url", AUDIOCPP_URL) if url is None else url).rstrip("/")
     try:
         response = requests.post(f"{url}/v1/tasks/run", json={"model": model, "request": request}, timeout=600)
     except requests.Timeout as error:
@@ -712,7 +712,7 @@ def _audiocpp(model, request):
 
 
 @contextmanager
-def asr_session(engine, repo_id):
+def asr_session(engine, repo_id, *, audiocpp_url=None):
     """Load Qwen3-ASR once and yield run(clip, qwen_language or None, max_tokens=None) -> (language, text)."""
     if engine == "audiocpp":
         def run(clip, language, max_tokens=None):
@@ -721,7 +721,7 @@ def asr_session(engine, repo_id):
                        "max_tokens": max_tokens or token_budget(len(clip) / SAMPLE_RATE)}
             if language:
                 request["language"] = language
-            out = _audiocpp(repo_id, request)
+            out = _audiocpp(repo_id, request, audiocpp_url)
             if not isinstance(out, dict) or not isinstance(out.get("text"), str):
                 raise RuntimeError(f"audio.cpp model '{repo_id}' response is missing 'text' (expected a string).")
             return language or out.get("language"), out["text"].strip()
@@ -802,12 +802,12 @@ def _transcribe(engine, repo_id, clips, language):
         return [run(clip, language) for clip in clips]
 
 
-def _align(engine, repo_id, jobs):
+def _align(engine, repo_id, jobs, *, audiocpp_url=None):
     """jobs: [(clip, text, qwen_language)] -> [[(token, start, end)]] relative to each clip."""
     if engine == "audiocpp":
         results = []
         for clip, text, lang in jobs:
-            out = _audiocpp(repo_id, {"audio_base64": _wav_base64(clip), "text": text, "language": lang})
+            out = _audiocpp(repo_id, {"audio_base64": _wav_base64(clip), "text": text, "language": lang}, audiocpp_url)
             if not isinstance(out, dict) or not isinstance(out.get("words"), list):
                 raise RuntimeError(f"audio.cpp model '{repo_id}' response is missing 'words' (expected a list).")
             if text.strip() and not out["words"]:
@@ -880,11 +880,19 @@ def _align(engine, repo_id, jobs):
 # ------------------------------------------------------------------
 
 @except_handler("Qwen ASR processing error:")
-def transcribe_audio(raw_audio_file, vocal_audio_file, start, end):
-    size = model_size()
-    engine = resolve_engine(model=size) if size == FOURIER_MODEL else resolve_engine()
+def transcribe_audio(raw_audio_file, vocal_audio_file, start, end, whisper=None):
+    """The pipeline passes the resolved settings used to key the transcription cache."""
+    if whisper is None:  # standalone callers
+        size = model_size()
+        engine = resolve_engine(model=size) if size == FOURIER_MODEL else resolve_engine()
+        configured = load_key("whisper.language")
+    else:
+        engine, size = whisper["qwen_engine"], whisper["qwen_model"]
+        configured = whisper["language"]
+    options = {}
+    if engine == "audiocpp" and whisper is not None:
+        options["audiocpp_url"] = whisper.get("audiocpp_url") or AUDIOCPP_URL
     models = MODELS[engine]
-    configured = load_key("whisper.language")
     forced = qwen_language(configured, model=size) if size == FOURIER_MODEL else qwen_language(configured)
     label = "Oruk Fourier 2B (English, CC BY-NC 4.0)" if size == FOURIER_MODEL else f"Qwen3-ASR {size}"
     rprint(f"[green]▶️ {label} + ForcedAligner ({engine}) for segment {start:.2f}s to {end:.2f}s...[/green]")
@@ -906,7 +914,7 @@ def transcribe_audio(raw_audio_file, vocal_audio_file, start, end):
     # 1. transcribe raw audio (auto: probe the language first, then force it per window)
     t0 = time.time()
     pieces = []
-    with asr_session(engine, models[size]) as run:
+    with asr_session(engine, models[size], **options) as run:
         try:
             plan = [(forced, None)] * len(windows) if forced else plan_languages(run, raw, windows)
         except ValueError as error:
@@ -954,7 +962,7 @@ def transcribe_audio(raw_audio_file, vocal_audio_file, start, end):
         if engine == "transformers" and size == FOURIER_MODEL
         else models["aligner"]
     )
-    aligned = _align(engine, aligner_repo, jobs) if jobs else []
+    aligned = _align(engine, aligner_repo, jobs, **options) if jobs else []
     rprint(f"[cyan]⏱️ time align:[/cyan] {time.time() - t0:.2f}s")
 
     segments = []

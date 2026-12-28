@@ -18,7 +18,7 @@ def result():
 
 class RetiredRuntimeTests(unittest.TestCase):
     def test_retired_runtime_fails_before_preparing_audio(self):
-        with patch.object(asr, "load_key", return_value="cloud"), patch.object(
+        with patch.object(asr, "load_key", return_value={"runtime": "cloud"}), patch.object(
             asr, "find_media_file"
         ) as find:
             with self.assertRaisesRegex(ValueError, "retired"):
@@ -45,7 +45,9 @@ class RetiredRuntimeTests(unittest.TestCase):
             if key == "whisper":
                 return {"runtime": "local", "backend": "whisperx", "language": "en", "model": "large-v3"}
             raise AssertionError(key)
-        with patch.object(asr, "load_key", side_effect=load_key), patch.object(
+        with patch("installer.whisperx_unsupported", return_value=None), patch.object(
+            asr, "load_key", side_effect=load_key
+        ), patch.object(
             asr, "find_media_file"
         ) as find, patch("importlib.util.find_spec", return_value=None):
             with self.assertRaises(RuntimeError) as caught:
@@ -58,6 +60,15 @@ class RetiredRuntimeTests(unittest.TestCase):
         self.assertNotIn("--local-whisperx", message)
         self.assertNotIn("setup_env", message)
         self.assertNotIn("optional install", message.lower())
+
+    def test_missing_whisperx_on_mac_does_not_recommend_an_unsupported_install(self):
+        with patch.object(asr, "load_key", return_value={"runtime": "local", "backend": "whisperx"}), \
+                patch("importlib.util.find_spec", return_value=None), patch("platform.system", return_value="Darwin"):
+            for machine, message in (("arm64", "Apple Silicon"), ("x86_64", "Intel Mac")):
+                with self.subTest(machine=machine), patch("platform.machine", return_value=machine):
+                    with self.assertRaisesRegex(RuntimeError, message) as error:
+                        asr.transcribe.__wrapped__()
+                    self.assertNotIn("--whisperx", str(error.exception))
 
     def test_mai_runtime_delivers_word_timing_to_the_shared_pipeline(self):
         from core.asr_backend import mai_asr
@@ -96,7 +107,7 @@ class RetiredRuntimeTests(unittest.TestCase):
                     )
                     with patch.object(config_utils, "CONFIG_PATH", str(config)), patch.dict(
                         os.environ, {"OPENROUTER_API_KEY": "must-not-be-used"}
-                    ), patch.object(asr, "load_key", return_value="mai"), patch.object(
+                    ), patch.object(asr, "load_key", return_value={"runtime": "mai"}), patch.object(
                         asr, "find_media_file"
                     ) as find:
                         with self.assertRaisesRegex(ValueError, expected_key):
@@ -152,7 +163,7 @@ class LocalBackendTests(unittest.TestCase):
 
     def test_missing_backend_key_runs_qwen_with_resolved_cache_identity(self):
         qwen, whisperx, identity, engine = self.run_local({"qwen_engine": "auto"})
-        qwen.assert_called_once_with(asr._RAW_AUDIO_FILE, asr._RAW_AUDIO_FILE, 0, 1)
+        qwen.assert_called_once_with(asr._RAW_AUDIO_FILE, asr._RAW_AUDIO_FILE, 0, 1, whisper=identity)
         whisperx.assert_not_called()
         engine.assert_called_once_with("auto")
         self.assertEqual((identity["backend"], identity["qwen_model"], identity["qwen_engine"]),
@@ -160,7 +171,8 @@ class LocalBackendTests(unittest.TestCase):
 
     def test_whisperx_backend_keeps_original_path(self):
         qwen, whisperx, identity, engine = self.run_local({"backend": "whisperx", "qwen_model": "0.6b"})
-        whisperx.assert_called_once_with(asr._RAW_AUDIO_FILE, asr._RAW_AUDIO_FILE, 0, 1)
+        # Every clip gets the settings of the cache key, whatever the sidebar changes meanwhile.
+        whisperx.assert_called_once_with(asr._RAW_AUDIO_FILE, asr._RAW_AUDIO_FILE, 0, 1, whisper=identity)
         qwen.assert_not_called()
         engine.assert_not_called()
         self.assertEqual(identity["backend"], "whisperx")
