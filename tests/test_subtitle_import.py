@@ -1,7 +1,18 @@
-"""Regression tests for timestamp-like dialogue in imported SRT files."""
+"""Regression tests for dialogue in imported SRT files."""
 import pytest
 
 from core._2_import_subtitles import read_cues
+
+
+@pytest.mark.parametrize(("dialogue", "expected"), [
+    ("2 < 3 and 5 > 4", "2 < 3 and 5 > 4"),
+    ("<i>x<y</i>", "x<y"),
+    ("Score < 50\n<b>Try again.</b>", "Score < 50 Try again."),
+])
+def test_comparisons_are_not_formatting_tags(dialogue, expected):
+    subtitle = f"1\n00:00:01,000 --> 00:00:02,000\n{dialogue}\n"
+
+    assert read_cues(subtitle.encode()) == [(1.0, 2.0, expected)]
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
