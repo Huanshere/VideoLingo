@@ -11,12 +11,18 @@ SRC_SRT = "output/src.srt"
 TRANS_SRT = "output/trans.srt"
 MAX_MERGE_COUNT = 5
 ESTIMATOR = None
+REMARK = re.compile(r'\([^)]*\)|（[^）]*）')
 
 def clean_line(text):
     """A line of the subtitles without the remarks in brackets and without the dashes of a dialogue."""
-    text = re.sub(r'\([^)]*\)|（[^）]*）', '', text)
+    text = REMARK.sub('', text)
     # A hyphen inside a word is a part of the word: "hands-on"
     return re.sub(r'(?<!\w)-|-(?!\w)', '', text).strip()
+
+def clean_split_cue(lines):
+    """The lines of a cue that was split for the subtitles. A remark may begin on one line and end on a later one."""
+    text = REMARK.sub(lambda remark: '\n' * remark[0].count('\n'), '\n'.join(lines))
+    return [clean_line(line) for line in text.split('\n')]
 
 def calc_if_too_fast(est_dur, tol_dur, duration, tolerance):
     accept = load_key("speed_factor.accept") # Maximum acceptable speed factor
@@ -158,7 +164,6 @@ def gen_dub_chunks():
         lines = [line.strip() for line in block.split('\n') if line.strip()]
         if len(lines) >= 3:
             text = ' '.join(lines[2:])
-            text = clean_line(text)
             content_lines.append(text)
             
     # Process source subtitles (same structure)
@@ -166,7 +171,6 @@ def gen_dub_chunks():
         lines = [line.strip() for line in block.split('\n') if line.strip()]
         if len(lines) >= 3:
             text = ' '.join(lines[2:])
-            text = clean_line(text)
             ori_content_lines.append(text)
 
     # Match processing
@@ -185,19 +189,31 @@ def gen_dub_chunks():
         matches = []
         current = ''
         match_indices = []  # Store indices for matching lines
+        remark_was_split = False
         
         for i in range(last_idx, len(content_lines)):
-            line = content_lines[i]
+            line = clean_line(content_lines[i])
             cleaned_line = clean_text(line)
             current += cleaned_line
-            matches.append(line)  # 存储原始文本
+            matches.append(line)
             match_indices.append(i)
             
             if current == target:
                 df.at[idx, 'lines'] = matches
-                df.at[idx, 'src_lines'] = [ori_content_lines[i] for i in match_indices]
+                df.at[idx, 'src_lines'] = [clean_line(ori_content_lines[i]) for i in match_indices]
                 last_idx = i + 1
                 break
+
+            # The text of the audio task lost its remarks as one piece. Here a remark may be cut in two:
+            # then a line closes a bracket that it did not open
+            remark_was_split = remark_was_split or bool(re.search('[)）]', line))
+            if remark_was_split:
+                split_cue = clean_split_cue([content_lines[i] for i in match_indices])
+                if clean_text(''.join(split_cue)) == target:
+                    df.at[idx, 'lines'] = split_cue
+                    df.at[idx, 'src_lines'] = clean_split_cue([ori_content_lines[i] for i in match_indices])
+                    last_idx = i + 1
+                    break
         else:  # If no match is found
             rprint(f"[❌ Error] Matching failed at line {idx}:")
             rprint(f"Target: '{target}'")
