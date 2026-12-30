@@ -2,7 +2,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
 
-export default function GitHubStats({ stars, recentStargazers }) {
+export default function GitHubStats({ stars, contributors }) {
 	return (
 		<section className="py-16">
 			<div className="container mx-auto text-center">
@@ -30,8 +30,8 @@ export default function GitHubStats({ stars, recentStargazers }) {
 					</div>
 					<div className="flex justify-center flex-wrap gap-3">
 						<TooltipProvider>
-							{recentStargazers && recentStargazers.length > 0
-								? recentStargazers.map((user, index) => (
+							{contributors && contributors.length > 0
+								? contributors.map((user, index) => (
 										<Tooltip key={index}>
 											<TooltipTrigger>
 												<Link href={user.html_url} target="_blank" rel="noopener noreferrer">

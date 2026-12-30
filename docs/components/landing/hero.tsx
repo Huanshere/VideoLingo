@@ -1,15 +1,17 @@
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import HeroVideoDialog from "@/components/ui/hero-video-dialog";
-import Script from 'next/script'
 
 interface HeroProps {
 	title: string
 	description: string
 	videoSrc: string
+	onlineLabel: string
+	docsLabel: string
+	docsLocale: string
 }
 
-export default function Hero({ title, description, videoSrc }: HeroProps) {
+export default function Hero({ title, description, videoSrc, onlineLabel, docsLabel, docsLocale }: HeroProps) {
 	return (
 		<section className="w-full py-12 md:py-24 lg:py-32 xl:py-48">
 			<div className="container mx-auto px-4 md:px-6">
@@ -21,12 +23,12 @@ export default function Hero({ title, description, videoSrc }: HeroProps) {
 					<div className="flex space-x-4 mt-8">
 						<Link href="https://videolingo.io">
 							<Button className="rounded-lg" size="lg">
-								Try Now for Free
+								{onlineLabel}
 							</Button>
 						</Link>
-						<Link href={'/docs/start'}>
+						<Link href='/docs/start' locale={docsLocale}>
 							<Button variant="outline" size="lg" className="opacity-80">
-								Go to Docs
+								{docsLabel}
 							</Button>
 						</Link>
 					</div>
@@ -41,7 +43,6 @@ export default function Hero({ title, description, videoSrc }: HeroProps) {
 					</div>
 				</div>
 			</div>
-			<Script src="https://www.unpkg.com/@heyform-inc/embed@latest/dist/index.umd.js" />
 		</section>
 	)
 }

@@ -19,7 +19,8 @@ export default {
 	head: () => {
 		const { asPath, defaultLocale, locale } = useRouter()
 		const { frontMatter } = useConfig()
-		const url = 'https://videolingo.io' + (defaultLocale === locale ? asPath : `/${locale}${asPath}`)
+		const pagePath = asPath.split(/[?#]/)[0].replace(/\.(en-US|zh-CN|ja)$/, '').replace(/\/index$/, '/')
+		const url = 'https://docs.videolingo.io' + (defaultLocale === locale ? pagePath : `/${locale}${pagePath === '/' ? '' : pagePath}`)
 
 		return (
 			<>
@@ -32,7 +33,7 @@ export default {
 				<meta property="og:title" content={frontMatter.title || title} />
 				<meta
 					property="og:description"
-					content={frontMatter.description || 'The next site builder'}
+					content={frontMatter.description || 'Open-source video localization, subtitles and dubbing with VideoLingo.'}
 				/>
 			</>
 		)
