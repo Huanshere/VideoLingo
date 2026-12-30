@@ -13,7 +13,7 @@ SUBTITLE_DIR = "input"
 # Some files put the number on the same line, or an invisible mark before the time
 CUE_TIMES = re.compile(r"[\s\u200e\u200f\ufeff]*(?:(\d+)\s+)?"
                        r"(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)")
-TAGS = re.compile(r"<[^>]*>|\{\\[^}]*\}")  # <i> <font color=...> {\an8}
+TAGS = re.compile(r"</?[A-Za-z][^<>]*>|\{\\[^}]*\}")  # <i> <font color=...> {\an8}
 
 
 def read_cues(content: bytes):
