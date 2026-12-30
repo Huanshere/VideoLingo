@@ -38,6 +38,11 @@ class TranscriptionCacheTests(unittest.TestCase):
         self.media.write_bytes(b"synthetic input two")
         self.assertNotEqual(key, cache.cache_key(self.media, self.whisper, False))
 
+    def test_identity_tracks_elevenlabs_model(self):
+        key = cache.cache_key(self.media, self.whisper, False)
+        with patch.object(backend, "MODEL_ID", "scribe_v1"):
+            self.assertNotEqual(key, cache.cache_key(self.media, self.whisper, False))
+
     def test_identity_separates_local_backends_and_qwen_options(self):
         local = dict(self.whisper, runtime="local", backend="qwen", qwen_model="1.7b", qwen_engine="transformers")
         key = cache.cache_key(self.media, local, False)

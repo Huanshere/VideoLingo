@@ -114,7 +114,7 @@ docker run -d -p 8501:8501 --gpus all videolingo
 ## API
 VideoLingoはOpenAIライクなAPI形式と様々なTTSインターフェースをサポートしています：
 - LLM: OpenAI Chat Completions 互換で、処理に必要な構造化 JSON を返せるサービスとモデルを選びます。API URL、キー、モデルはサイドバーで設定します。
-- 音声認識：ローカル Qwen3-ASR + ForcedAligner（既定）、または ElevenLabs、MAI-Transcribe-2 を選択できます。MAI では Azure Speech または OpenRouter のキー（サイドバーで入力）を使用でき、音声は選択したプロバイダーに送信され、料金が発生する場合があります。WhisperX は任意のバックエンドで、インストーラーで追加できます。詳しくは [WhisperX（任意）](../docs/pages/docs/whisperx-manual.en-US.md) を参照してください。
+- 音声認識：ローカル Qwen3-ASR + ForcedAligner（既定）、または ElevenLabs Scribe v3、MAI-Transcribe-2 を選択できます。MAI では Azure Speech または OpenRouter のキー（サイドバーで入力）を使用でき、音声は選択したプロバイダーに送信され、料金が発生する場合があります。WhisperX は任意のバックエンドで、インストーラーで追加できます。詳しくは [WhisperX（任意）](../docs/pages/docs/whisperx-manual.en-US.md) を参照してください。
 - TTS: OpenAI、Fish Audio、SiliconFlow Fish/CosyVoice2、GPT-SoVITS、Edge TTS、F5-TTS、ModelBest VoxCPM、および `core/tts_backend/custom_tts.py` のカスタムアダプター。
 
 詳細なインストール方法、API設定、バッチモードの説明については、ドキュメントを参照してください：[English](/docs/pages/docs/start.en-US.md) | [中文](/docs/pages/docs/start.zh-CN.md)
@@ -135,7 +135,7 @@ VideoLingoはOpenAIライクなAPI形式と様々なTTSインターフェース�
 
 このプロジェクトはApache 2.0ライセンスの下で提供されています。以下のオープンソースプロジェクトの貢献に特別な感謝を表します：
 
-[Qwen3-ASR](https://github.com/Qwen/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
+[Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
 
 ## 📬 お問い合わせ
 
@@ -145,7 +145,7 @@ VideoLingoはOpenAIライクなAPI形式と様々なTTSインターフェース�
 
 ## ⭐ スター履歴
 
-[![Star History Chart](https://api.star-history.com/svg?repos=Huanshere/VideoLingo&type=Timeline)](https://star-history.com/#Huanshere/VideoLingo&Timeline)
+[![Star History Chart](https://api.star-history.com/svg?repos=Huanshere/VideoLingo&type=Date)](https://www.star-history.com/#Huanshere/VideoLingo&Date)
 
 ---
 
