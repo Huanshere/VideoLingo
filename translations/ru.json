@@ -342,5 +342,6 @@
     "It adds a few hundred MB of packages, and its model (about 3 GB) downloads on first use.": "Он добавит несколько сотен МБ пакетов, а модель (около 3 ГБ) загрузится при первом использовании.",
     "You can add it later with: {command}": "Добавить его позже можно командой: {command}",
     "Install WhisperX too? [y/N] ": "Установить и WhisperX? [y/N] ",
-    "WhisperX is selected in config.yaml but not installed. Add it with: {command}": "WhisperX выбран в config.yaml, но не установлен. Добавить его можно командой: {command}"
+    "WhisperX is selected in config.yaml but not installed. Add it with: {command}": "WhisperX выбран в config.yaml, но не установлен. Добавить его можно командой: {command}",
+    "Oruk Fourier 2B requires whisper.qwen_engine: audiocpp or a separate transformers >= 5.21 environment (not MLX).": "Для Oruk Fourier 2B нужен whisper.qwen_engine: audiocpp или отдельное окружение с transformers >= 5.21 (не MLX)."
 }

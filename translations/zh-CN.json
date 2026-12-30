@@ -342,5 +342,6 @@
     "It adds a few hundred MB of packages, and its model (about 3 GB) downloads on first use.": "它会增加几百 MB 的包，模型（约 3 GB）在首次使用时下载。",
     "You can add it later with: {command}": "以后想装可以运行：{command}",
     "Install WhisperX too? [y/N] ": "要同时安装 WhisperX 吗？[y/N] ",
-    "WhisperX is selected in config.yaml but not installed. Add it with: {command}": "config.yaml 选择了 WhisperX，但没有安装。安装命令：{command}"
+    "WhisperX is selected in config.yaml but not installed. Add it with: {command}": "config.yaml 选择了 WhisperX，但没有安装。安装命令：{command}",
+    "Oruk Fourier 2B requires whisper.qwen_engine: audiocpp or a separate transformers >= 5.21 environment (not MLX).": "Oruk Fourier 2B 需要设置 whisper.qwen_engine: audiocpp，或使用装有 transformers >= 5.21 的独立环境（不支持 MLX）。"
 }

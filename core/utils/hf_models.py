@@ -19,7 +19,7 @@ MIRROR = "https://hf-mirror.com"
 # The official source is used without comparing when it answers this fast (seconds).
 FAST_ENOUGH = 1.0
 
-IGNORED_FILES = [".gitattributes", "README.md", "*.h5", "*.msgpack", "*.onnx", "*.ot", "language_model/*", "onnx/*"]
+IGNORED_FILES = [".gitattributes", "README.md", "*.gguf", "*.h5", "*.msgpack", "*.onnx", "*.ot", "language_model/*", "onnx/*"]
 
 # A process of its own: huggingface_hub reads its endpoint and transfer settings once, at import.
 DOWNLOAD = """
@@ -28,11 +28,12 @@ import sys
 from huggingface_hub import HfApi, snapshot_download
 repo = sys.argv[1]
 token = None if sys.argv[2] == "official" else False
-files = [item.rfilename for item in HfApi().model_info(repo, token=token).siblings]
 ignored = json.loads(sys.argv[3])
+revision = sys.argv[4] or None
+files = [item.rfilename for item in HfApi().model_info(repo, revision=revision, token=token).siblings]
 if any(name.endswith(".safetensors") for name in files):
     ignored.append("pytorch_model*.bin")  # the same weights again
-snapshot_download(repo, ignore_patterns=ignored, token=token)
+snapshot_download(repo, revision=revision, ignore_patterns=ignored, token=token)
 """
 
 
@@ -60,19 +61,19 @@ def _has_files(folder, required):
     return _has_weights(folder) and all(_nonempty(folder / name) for name in required)
 
 
-def cached_model(repo_id, required=()):
+def cached_model(repo_id, required=(), revision=None):
     """Folder of a completely downloaded model, or None."""
     from huggingface_hub import snapshot_download
     from huggingface_hub.errors import LocalEntryNotFoundError
     try:
-        folder = snapshot_download(repo_id, local_files_only=True, ignore_patterns=IGNORED_FILES)
+        folder = snapshot_download(repo_id, revision=revision, local_files_only=True, ignore_patterns=IGNORED_FILES)
     except LocalEntryNotFoundError as exc:
         # The downloader skips duplicate PyTorch weights when safetensors are present.
         partial = getattr(exc, "snapshot_path", None)
         if not partial or not any(Path(partial).glob("*.safetensors")):
             return None
         try:
-            folder = snapshot_download(repo_id, local_files_only=True,
+            folder = snapshot_download(repo_id, revision=revision, local_files_only=True,
                                        ignore_patterns=[*IGNORED_FILES, "pytorch_model*.bin"])
         except LocalEntryNotFoundError:
             return None
@@ -89,7 +90,7 @@ def endpoints(repo_id):
     return [OFFICIAL, MIRROR] if official <= max(FAST_ENOUGH, mirror) and official < float("inf") else [MIRROR, OFFICIAL]
 
 
-def _download(repo_id, endpoint):
+def _download(repo_id, endpoint, revision=None):
     env = {**os.environ, "HF_ENDPOINT": endpoint}
     official = endpoint == OFFICIAL
     if not official:
@@ -100,7 +101,7 @@ def _download(repo_id, endpoint):
         env["HF_HUB_DISABLE_XET"] = "1"  # Xet asks huggingface.co itself for permission
         env["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
     process = subprocess.Popen([sys.executable, "-c", DOWNLOAD, repo_id, "official" if official else "mirror",
-                                json.dumps(IGNORED_FILES)], env=env)
+                                json.dumps(IGNORED_FILES), revision or ""], env=env)
     try:
         while process.poll() is None:
             check_cancel()
@@ -112,15 +113,15 @@ def _download(repo_id, endpoint):
     return process.returncode == 0
 
 
-def fetch_model(repo_id, required=()):
-    """Folder of the model; downloads it when it is not in the cache yet."""
-    folder = cached_model(repo_id, required)
+def fetch_model(repo_id, required=(), revision=None):
+    """Folder of the model; downloads it when it is not in the cache yet. revision: a commit, else the newest."""
+    folder = cached_model(repo_id, required, revision)
     if folder:
         return folder
     for endpoint in endpoints(repo_id):
         rprint(f"[cyan]⬇️ Downloading {repo_id} from {endpoint}. This happens once.[/cyan]")
-        if _download(repo_id, endpoint):
-            folder = cached_model(repo_id, required)
+        if _download(repo_id, endpoint, revision):
+            folder = cached_model(repo_id, required, revision)
             if folder:
                 return folder
         rprint(f"[yellow]⚠️ {repo_id} could not be downloaded from {endpoint}[/yellow]")
