@@ -1921,3 +1921,56 @@ def test_hyphen_of_a_word_is_kept_in_the_dubbing_lines(line, expected):
     from core._8_2_dub_chunks import clean_line
 
     assert clean_line(line) == expected
+
+
+def run_dub_chunks(folder, monkeypatch, cues, lines, seconds):
+    """The lines of each dubbing task, for (source, translation) cues that are shown as `lines`."""
+    from core import _8_1_audio_task as tasks, _8_2_dub_chunks as chunks
+    from core.utils.task_literals import parse_task_literal
+
+    def write(name, texts):
+        blocks = [f"{i + 1}\n00:00:{i * seconds:02d},000 --> 00:00:{(i + 1) * seconds:02d},000\n{text}\n"
+                  for i, text in enumerate(texts)]
+        (folder / name).write_text("\n".join(blocks), encoding="utf-8")
+        return str(folder / name)
+
+    settings = {"tts_method": "edge_tts", "min_subtitle_duration": 2.5, "tolerance": 1.5,
+                "speed_factor.accept": 1.2}
+    for module in (tasks, chunks):
+        monkeypatch.setattr(module, "load_key", settings.get)
+    monkeypatch.setattr(chunks, "get_audio_duration", lambda path: 59)
+    monkeypatch.setattr(chunks, "_8_1_AUDIO_TASK", str(folder / "tasks.xlsx"))
+    monkeypatch.setattr(tasks, "SRC_SUBS_FOR_AUDIO_FILE", write("src_audio.srt", [src for src, _ in cues]))
+    monkeypatch.setattr(tasks, "TRANS_SUBS_FOR_AUDIO_FILE", write("trans_audio.srt", [tr for _, tr in cues]))
+    monkeypatch.setattr(chunks, "SRC_SRT", write("src.srt", [src for src, _ in lines]))
+    monkeypatch.setattr(chunks, "TRANS_SRT", write("trans.srt", [tr for _, tr in lines]))
+
+    tasks.process_srt().to_excel(folder / "tasks.xlsx", index=False)
+    chunks.gen_dub_chunks()
+    saved = pd.read_excel(folder / "tasks.xlsx")
+    return [[parse_task_literal(row) for row in saved[column]] for column in ("lines", "src_lines")]
+
+
+@pytest.mark.parametrize("parts,spoken", [
+    (["他介绍了变换器（一种由谷歌研究人员", "在2017年提出的架构）然后回答了问题"], ["他介绍了变换器", "然后回答了问题"]),
+    (["He used a transformer (the kind", "from Google) and took questions"], ["He used a transformer", "and took questions"]),
+    (["开场（掌声", "持续了很久", "才停下）我们开始"], ["开场", "", "我们开始"]),
+    (["变换器（笑）很有用", "我们开始"], ["变换器很有用", "我们开始"]),
+])
+def test_remark_split_over_two_subtitle_lines_is_not_dubbed(tmp_path, monkeypatch, parts, spoken):
+    source = [f"part {i}" for i in range(len(parts))]
+    cues = [(" ".join(source), " ".join(parts)), ("the end", "结束了")]
+
+    lines, src_lines = run_dub_chunks(tmp_path, monkeypatch, cues, [*zip(source, parts), cues[1]], seconds=5)
+
+    assert lines == [spoken, ["结束了"]]
+    assert src_lines == [source, ["the end"]]
+
+
+def test_brackets_of_two_merged_cues_stay_in_the_dubbing_lines(tmp_path, monkeypatch):
+    # The remarks are removed from each short cue before the two become one task
+    cues = [("one", "开场（掌声"), ("two", "很久）开始")]
+
+    lines, _ = run_dub_chunks(tmp_path, monkeypatch, cues, cues, seconds=1)
+
+    assert lines == [["开场（掌声", "很久）开始"]]
