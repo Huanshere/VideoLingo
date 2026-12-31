@@ -1,6 +1,7 @@
 import os
 import json
 import time
+import math
 import requests
 import tempfile
 from core.asr_backend.audio_preprocess import audio_slice_wav
@@ -28,9 +29,28 @@ iso_639_2_to_1 = {
 # elevenlabs format to whisper format
 # ----------------------------
 
+MODEL_ID = "scribe_v3"
 SPLIT_GAP = 1
-def elev2whisper(elev_json, word_level_timestamp = False):
-    words = elev_json.get("words", [])
+
+def elev2whisper(elev_json, word_level_timestamp=False, offset=0):
+    words = []
+    for item in elev_json.get("words", []):
+        if item.get("type") == "audio_event":
+            continue
+        text, start, end = item.get("text"), item.get("start"), item.get("end")
+        if not isinstance(text, str) or not text:
+            continue
+        # Scribe may omit timestamps or speaker IDs for spacing tokens.
+        # Keep their text without inventing a timed word or changing speakers.
+        if text.isspace():
+            if words:
+                words[-1]["text"] += text
+            continue
+        if (not isinstance(start, (int, float)) or not isinstance(end, (int, float))
+                or not math.isfinite(start) or not math.isfinite(end) or start < 0 or end < start):
+            raise ValueError("ElevenLabs returned a word without valid timestamps")
+        words.append({"text": text, "start": start + offset, "end": end + offset,
+                      "speaker_id": item.get("speaker_id")})
     if not words:
         return {"segments": []}
 
@@ -79,7 +99,7 @@ def transcribe_audio_elevenlabs(raw_audio_path, vocal_audio_path, start = None, 
         
         language = load_key("whisper.language")
         data = {
-            "model_id": "scribe_v1",
+            "model_id": MODEL_ID,
             "timestamps_granularity": "word",
             "language_code": None if language == "auto" else language,  # left out, the service detects it
             "diarize": True,
@@ -99,20 +119,11 @@ def transcribe_audio_elevenlabs(raw_audio_path, vocal_audio_path, start = None, 
 
         # save detected language
         detected_language = iso_639_2_to_1.get(result["language_code"], result["language_code"])
-        update_key("whisper.detected_language", detected_language)
-
-        # Adjust timestamps for all words by adding the start time
-        if start is not None and 'words' in result:
-            for word in result['words']:
-                if 'start' in word:
-                    word['start'] += start
-                if 'end' in word:
-                    word['end'] += start
-        
-        rprint(f"[green]✓ Transcription completed in {time.time() - start_time:.2f} seconds[/green]")
-        # Keep word-level timestamps so downstream process_transcription has `words`.
-        parsed_result = elev2whisper(result, word_level_timestamp=True)
+        # Keep word-level timestamps for downstream process_transcription.
+        parsed_result = elev2whisper(result, word_level_timestamp=True, offset=start or 0)
         parsed_result["language"] = detected_language
+        update_key("whisper.detected_language", detected_language)
+        rprint(f"[green]✓ Transcription completed in {time.time() - start_time:.2f} seconds[/green]")
         return parsed_result
     finally:
         # Clean up the temporary file

@@ -19,7 +19,7 @@ VideoLingo 默认的本地语音识别是 **Qwen3-ASR + Qwen3-ForcedAligner**，
 uv run start.py --whisperx
 ```
 
-安装的是与 VideoLingo 现有依赖兼容的最新版 WhisperX，PyTorch 和默认的 Qwen3-ASR 不会变。如果更新的 WhisperX 需要别的 PyTorch 版本，就安装最后一个兼容的版本。安装失败时，VideoLingo 仍会用 Qwen3-ASR 正常启动。自定义环境可以用 `setup_env.py --whisperx` 或 `installer.py --whisperx`，效果相同；`installer.py --upgrade` 也会更新已装的 WhisperX。
+安装的是与 VideoLingo 现有依赖兼容的最新版 WhisperX，PyTorch 和默认的 Qwen3-ASR 不会变。如果平时用 `--shared` 启动，这里也要加上。如果更新的 WhisperX 需要别的 PyTorch 版本，就安装最后一个兼容的版本。安装失败时，VideoLingo 仍会用 Qwen3-ASR 正常启动。自定义环境可以用 `setup_env.py --whisperx` 或 `installer.py --whisperx`，效果相同；`installer.py --upgrade` 也会更新已装的 WhisperX。
 
 如果电脑上已经在另一个环境里装了 WhisperX，这几个包仍要装进 VideoLingo 的环境，因为 VideoLingo 在自己的进程里导入 WhisperX。模型不用重复下载：把 `HF_HOME` 设为那份安装的缓存文件夹，`large-v3`、Belle 模型和来自 Hugging Face 的对齐模型（例如中文、日文）就会直接复用。英语、法语、德语、西班牙语和意大利语的对齐模型来自 torchaudio，存放在 `TORCH_HOME`（默认 `~/.cache/torch`）。若要手动放到 `model_dir`，请使用 `_model_cache/large-v3`（模型名）；识别语言为 `zh` 时则是 `_model_cache/Belle-whisper-large-v3-zh-punct-fasterwhisper`。见[文件存放位置](start.zh-CN.md#storage)。
 
@@ -37,7 +37,7 @@ whisper:
   language: 'en'
 ```
 
-- 在侧栏的 **WhisperX 模型** 中选择模型，或把 `whisper.model` 设为 faster-whisper 的模型名（`large-v3`、`medium` 等），也可以填 Hugging Face 上 CTranslate2 格式 Whisper 模型的仓库名。点 **检测新模型** 会从 Hugging Face（或 `HF_ENDPOINT`）获取当前列表。只支持英语的模型，仅在识别语言为英语时列出。社区模型没有在 VideoLingo 中测试过。
+- 在侧栏的 **WhisperX 模型** 中选择模型，或把 `whisper.model` 设为 faster-whisper 的模型名（`large-v3`、`medium` 等），也可以填 Hugging Face 上 CTranslate2 格式 Whisper 模型的仓库名。点 **检测新模型** 会从 Hugging Face（或 `HF_ENDPOINT`）获取当前列表。已知只支持英语的模型（名字带 `.en` 的和 Distil-Whisper），仅在识别语言为英语时列出。社区模型没有在 VideoLingo 中测试过。
 - 名字里含 `turbo` 的模型会在加载前改成 `large-v3`，因为这条管线里 turbo 会循环复读，所以列表中不显示。缓存键同样按 `large-v3` 计算。
 - 识别语言设为 `zh` 时，WhisperX 路径会强制使用 `Huan69/Belle-whisper-large-v3-zh-punct-fasterwhisper`，忽略 `whisper.model`。
 - 自动检测到中文但识别语言不是 `zh` 时，WhisperX 路径会报错，要求明确选择中文。

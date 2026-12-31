@@ -7,12 +7,12 @@ import { useData } from 'nextra/data'
 
 export const Stars = () => {
 	const { stars } = useData()
-	return <strong>{stars}</strong>
+	return <strong>{typeof stars === 'number' ? stars.toLocaleString('en-US') : '—'}</strong>
 }
 
-export const RecentStargazers = () => {
-	const { recentStargazers } = useData()
-	return recentStargazers
+export const Contributors = () => {
+	const { contributors } = useData()
+	return contributors
 }
 
 export default function Landing({ data }) {
@@ -24,7 +24,7 @@ export default function Landing({ data }) {
 				<Hero {...hero} />
 				{features && <Features {...features} />}
 				{comments && <Comments {...comments} />}
-				<GitHubStats stars={<Stars />} recentStargazers={RecentStargazers()} />
+				<GitHubStats stars={<Stars />} contributors={Contributors()} />
 				{faq && <FAQ {...faq} />}
 			</main>
 		</div>
