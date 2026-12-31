@@ -171,7 +171,8 @@ def whisperx_model_settings():
 
 
 def recognition_settings():
-    runtimes = {"local": t("Local"), "elevenlabs": t("ElevenLabs"), "mai": t("MAI-Transcribe-2")}
+    runtimes = {"local": t("Local"), "elevenlabs": t("ElevenLabs"), "mai": t("MAI-Transcribe-2"),
+                "assemblyai": "AssemblyAI (OpenRouter)"}
     if load_key("whisper.runtime") not in runtimes:
         st.warning(t("The 302.ai WhisperX cloud service has been retired. Select Local or ElevenLabs to continue."))
     runtime = config_select(
@@ -190,6 +191,10 @@ def recognition_settings():
             whisperx_model_settings()
     elif runtime == "elevenlabs":
         config_input(t("ElevenLabs API"), "whisper.elevenlabs_api_key")
+    elif runtime == "assemblyai":
+        config_input(t("OpenRouter API key"), "whisper.openrouter_api_key", type="password",
+                     key="assemblyai_openrouter_key")
+        st.caption(t("Audio is sent to OpenRouter for AssemblyAI and may incur charges."))
     elif runtime == "mai":
         mai_settings()
 

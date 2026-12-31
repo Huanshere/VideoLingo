@@ -37,6 +37,14 @@ def cache_key(media_file, whisper, demucs):
             "language": whisper["language"], "demucs": bool(demucs),
         }
         return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    if whisper["runtime"] == "assemblyai":
+        from core.asr_backend.assemblyai_openrouter import CACHE_IDENTITY as ASSEMBLYAI_IDENTITY, configured_model
+        identity = {
+            "schema": SCHEMA, "media_md5": digest.hexdigest(), "runtime": "assemblyai",
+            "assemblyai": ASSEMBLYAI_IDENTITY, "model": configured_model(whisper),
+            "language": whisper["language"], "demucs": bool(demucs),
+        }
+        return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     packages = {}
     for name in ("whisperx", "faster-whisper", "qwen-asr", "mlx-audio", "transformers", "demucs", "silero-vad"):
         try:
