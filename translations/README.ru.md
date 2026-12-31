@@ -114,7 +114,7 @@ docker run -d -p 8501:8501 --gpus all videolingo
 ## API
 VideoLingo поддерживает формат API, подобный OpenAI, и различные интерфейсы TTS:
 - LLM: выберите провайдера OpenAI-совместимого Chat Completions и модель, способную возвращать нужный структурированный JSON. URL API, ключ и модель задаются на боковой панели.
-- Распознавание речи: локальный Qwen3-ASR + ForcedAligner (по умолчанию), ElevenLabs или MAI-Transcribe-2. Для MAI можно использовать ключ Azure Speech или OpenRouter (вводится на боковой панели); аудио отправляется выбранному провайдеру и может тарифицироваться. WhisperX — необязательный бэкенд, который может добавить установщик; см. [WhisperX (необязательно)](../docs/pages/docs/whisperx-manual.en-US.md). FonadaLabs Kapture 3.1 добавляет индийские языки (хинди/хинглиш, бенгальский, тамильский, телугу и другие) с таймингом по фразам; аудио отправляется в FonadaLabs, это может быть платно.
+- Распознавание речи: локальный Qwen3-ASR + ForcedAligner (по умолчанию), ElevenLabs Scribe v3 или MAI-Transcribe-2. Для MAI можно использовать ключ Azure Speech или OpenRouter (вводится на боковой панели); аудио отправляется выбранному провайдеру и может тарифицироваться. WhisperX — необязательный бэкенд, который может добавить установщик; см. [WhisperX (необязательно)](../docs/pages/docs/whisperx-manual.en-US.md). FonadaLabs Kapture 3.1 добавляет индийские языки (хинди/хинглиш, бенгальский, тамильский, телугу и другие) с таймингом по фразам; аудио отправляется в FonadaLabs, это может быть платно.
 - TTS: OpenAI, Fish Audio, SiliconFlow Fish/CosyVoice2, GPT-SoVITS, Edge TTS, F5-TTS, ModelBest VoxCPM и собственный адаптер в `core/tts_backend/custom_tts.py`.
 
 Для подробных инструкций по установке, настройке API и пакетному режиму обратитесь к документации: [English](/docs/pages/docs/start.en-US.md) | [中文](/docs/pages/docs/start.zh-CN.md)
@@ -135,7 +135,7 @@ VideoLingo поддерживает формат API, подобный OpenAI, �
 
 Проект распространяется по лицензии Apache 2.0. Благодарим проекты:
 
-[Qwen3-ASR](https://github.com/Qwen/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
+[Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
 
 ## Контакты
 
@@ -145,7 +145,7 @@ VideoLingo поддерживает формат API, подобный OpenAI, �
 
 ## История звёзд
 
-[![Star History Chart](https://api.star-history.com/svg?repos=Huanshere/VideoLingo&type=Timeline)](https://star-history.com/#Huanshere/VideoLingo&Timeline)
+[![Star History Chart](https://api.star-history.com/svg?repos=Huanshere/VideoLingo&type=Date)](https://www.star-history.com/#Huanshere/VideoLingo&Date)
 
 ---
 

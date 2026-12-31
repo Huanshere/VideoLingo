@@ -3,28 +3,19 @@ title: VideoLingo
 ---
 
 import Landing from '@/components/landing'
+import { getLandingProps } from '@/lib/github-stats'
 
-export const getStaticProps = ({ params }) => {
-    return Promise.all([
-        fetch(`https://api.github.com/repos/Huanshere/VideoLingo`).then(res => res.json()),
-        fetch(`https://api.github.com/repos/Huanshere/VideoLingo/contributors?per_page=16`).then(res => res.json())
-    ]).then(([repo, stargazers]) => ({
-        props: {
-            ssg: {
-                stars: repo.stargazers_count,
-                recentStargazers: stargazers
-            }
-        },
-        revalidate: 60
-    }))
-}
+export const getStaticProps = getLandingProps
 
 export default function Component() {
     const landingData = {
         hero: {
             title: "VideoLingo: 世界の一コマ一コマをつなぐ",
-            description: "Netflixレベルの字幕分割、翻訳、同期、さらに吹き替えまで、ワンクリックで全自動の動画翻訳AIチーム",
-            videoSrc: "/videos/demo.mp4"
+            description: "単語単位の字幕、文脈に沿った翻訳、字幕整形、オプションの吹き替えを備えたオープンソースの動画ローカライズツール。",
+            videoSrc: "/videos/demo.mp4",
+            onlineLabel: "オンライン版を試す",
+            docsLabel: "英語の導入ガイド",
+            docsLocale: "en-US"
         },
         features: {
             title: "強力な機能で創造性を解き放つ",
@@ -36,27 +27,27 @@ export default function Component() {
                 },
                 {
                     title: 'コンテキスト認識翻訳',
-                    description: 'GPTで用語知識ベースを要約・抽出し、文脈に沿った一貫性のある翻訳を実現。自然で流暢な翻訳を提供します。',
+                    description: '選択した言語モデルで文脈と用語を抽出し、字幕全体の翻訳の一貫性を高めます。',
                     icon: 'ArrowRight',
                 },
                 {
-                    title: '3ステップ翻訳プロセス',
-                    description: '直接翻訳 - 反省 - 意訳の多重保証で、プロの字幕翻訳チームに匹敵する品質を実現。',
+                    title: '文脈に沿った翻訳',
+                    description: '直訳と、オプションの見直し・自然な言い換えをサポートします。品質は入力音声と選択したモデルによって異なります。',
                     icon: 'CheckCircle',
                 },
                 {
                     title: '精密な字幕同期',
-                    description: 'Qwen3-ASR と Qwen3-ForcedAligner を使用して単語レベルのタイムライン字幕認識を行い、すべての単語を正確に同期させます。',
+                    description: '既定では Qwen3-ASR と Qwen3-ForcedAligner で単語単位のタイムスタンプを生成します。クラウド音声認識とオプションの WhisperX も利用できます。',
                     icon: 'ArrowRight',
                 },
                 {
                     title: '高品質な吹き替え',
-                    description: 'GPT-SoVITS技術を含む複数のTTSソリューションをサポートし、高品質でパーソナライズされた吹き替えで動画をより魅力的に。',
+                    description: 'ローカルおよびクラウド TTS、音声クローン、吹き替えタイミングの調整をサポートします。',
                     icon: 'CheckCircle',
                 },
                 {
                     title: '開発者フレンドリー',
-                    description: '構造化されたファイル設計で、開発者によるカスタマイズと機能拡張が容易。複数のデプロイメント方法をサポート。',
+                    description: 'Windows、macOS、Linux で実行でき、Linux NVIDIA Docker とローカル HTTP API による自動化もサポートします。',
                     icon: 'ArrowRight',
                 },
             ]
@@ -86,15 +77,15 @@ export default function Component() {
             items: [
                 {
                     question: "翻訳の品質はどうですか？",
-                    description: "Netflixの字幕基準に厳密に従い、最先端のClaude 3.5モデルを使用して多段階の翻訳を行っています。"
+                    answer: "構造化 JSON を安定して返す OpenAI 互換モデルを選択できます。用語と文脈、オプションの言い換えを活用します。品質は入力とモデルによって異なります。"
                 },
                 {
                     question: "1つの動画の処理にどのくらい時間がかかりますか？",
-                    answer: "処理時間は動画の長さと選択したサービスによって異なります。通常、60分の動画の翻訳と吹き替えには約40分かかります。"
+                    answer: "処理時間は動画の長さ、ハードウェア、音声認識、翻訳モデル、吹き替え設定とサービスの応答速度によって異なります。"
                 },
                 {
                     question: "料金はどうなっていますか？",
-                    answer: "VideoLingoはオープンソースプロジェクトで、すでにGitHubで3k以上のスターを獲得しています。商用版の発表が間もなく予定されており、さらに多くの機能が追加される予定です。"
+                    answer: "ローカル版は Apache 2.0 のオープンソースです。外部 API は従量課金の場合があります。オンラインの商用版も videolingo.io で提供しています。"
                 },
             ]
         }

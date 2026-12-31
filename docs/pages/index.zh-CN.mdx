@@ -3,30 +3,19 @@ title: VideoLingo
 ---
 
 import Landing from '@/components/landing'
+import { getLandingProps } from '@/lib/github-stats'
 
-export const getStaticProps = async ({ params }) => {
-    const [repo, stargazers] = await Promise.all([
-        fetch(`https://api.github.com/repos/Huanshere/VideoLingo`).then(res => res.json()),
-        fetch(`https://api.github.com/repos/Huanshere/VideoLingo/contributors?per_page=16`).then(res => res.json())
-    ]);
-
-    return {
-        props: {
-            ssg: {
-                stars: repo.stargazers_count !== undefined ? repo.stargazers_count : null,
-                recentStargazers: stargazers
-            }
-        },
-        revalidate: 60
-    };
-}
+export const getStaticProps = getLandingProps
 
 export default function Component() {
     const landingData = {
         hero: {
             title: "VideoLingo: 连接世界的每一帧",
-            description: "Netflix级字幕切割、翻译、对齐、甚至加上配音，一键全自动视频搬运AI字幕组",
-            videoSrc: "/videos/demo.mp4"
+            description: "开源视频本地化工具，支持词级字幕识别、上下文翻译、字幕排版和可选配音。",
+            videoSrc: "/videos/demo.mp4",
+            onlineLabel: "在线体验",
+            docsLabel: "安装文档",
+            docsLocale: "zh-CN"
         },
         features: {
             title: "强大功能，释放创意",
@@ -38,27 +27,27 @@ export default function Component() {
                 },
                 {
                     title: '上下文感知翻译',
-                    description: 'GPT 总结提取术语知识库，实现上下文连贯翻译，让每一句翻译都自然流畅。',
+                    description: '使用所选大模型提取术语与上下文摘要，提升整段字幕的翻译一致性。',
                     icon: 'ArrowRight',
                 },
                 {
-                    title: '三步翻译过程',
-                    description: '直接翻译 - 反思 - 意译，多重保障，媲美字幕组精翻效果。',
+                    title: '上下文翻译流程',
+                    description: '支持直译及可选的反思、自然改写，实际效果取决于模型和原始音频。',
                     icon: 'CheckCircle',
                 },
                 {
                     title: '精确字幕对齐',
-                    description: '使用 Qwen3-ASR 与 Qwen3-ForcedAligner 进行单词级时间轴字幕识别，让每一个字都准确同步。',
+                    description: '默认使用 Qwen3-ASR 与 Qwen3-ForcedAligner 生成词级时间轴，也支持云端识别与可选的 WhisperX。',
                     icon: 'ArrowRight',
                 },
                 {
                     title: '高质量配音',
-                    description: '支持多种 TTS 方案，包括 GPT-SoVITS 技术的高质量个性化配音，让视频更具魅力。',
+                    description: '支持多种本地和云端 TTS、音色克隆及可配置的配音时序。',
                     icon: 'CheckCircle',
                 },
                 {
                     title: '开发者友好',
-                    description: '结构化文件设计，方便开发者自定义和扩展功能。支持多种部署方式。',
+                    description: '支持 Windows、macOS、Linux 本地运行、Linux NVIDIA Docker 部署和本地 HTTP API 自动化。',
                     icon: 'ArrowRight',
                 },
             ]
@@ -88,15 +77,15 @@ export default function Component() {
             items: [
                 {
                     question: "翻译的质量如何？",
-                    description: "我们严格参照 Netflix 字幕标准，使用最先进的 Claude 3.5 模型进行多步骤翻译。"
+                    answer: "可自行选择能稳定返回结构化 JSON 的 OpenAI 兼容模型。VideoLingo 使用上下文术语和可选的自然改写，效果取决于原始音频及模型。"
                 },
                 {
                     question: "处理一个视频需要多长时间？",
-                    answer: "处理时间取决于视频的长度和所选的服务。通常，一个 60 分钟的视频完成翻译和配音大约需要 40 分钟。"
+                    answer: "处理耗时取决于视频长度、硬件、识别引擎、翻译模型、配音设置与服务响应速度，没有固定的处理时间。"
                 },
                 {
                     question: "如何收费呢？",
-                    answer: "VideoLingo是开源项目，已经在Github上获得3k+ stars，即将推出商业版，会带来更多功能~"
+                    answer: "本地版遵循 Apache 2.0 开源许可，第三方 API 可能按用量收费。在线商业版已上线，套餐及价格见 videolingo.io。"
                 },
             ]
         }

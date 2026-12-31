@@ -129,10 +129,10 @@ uv run start.py --api
 ## LLM、语音识别与配音服务
 本项目支持 OpenAI-Like 格式的 api 和多种配音接口：
 - LLM：自行选择兼容 OpenAI Chat Completions、能够返回流程所需结构化 JSON 的服务和模型。推荐 [OpenLux](https://www.openlux.ai/register?aff=wKYu) 中转，API 地址填 `https://api.openlux.ai/v1`。默认性价比高用 GPT-6 Luna，模型 ID 填 `gpt-6-luna`；质量更好用 GPT-6 Sol，模型 ID 填 `gpt-6-sol`；质量最好用 Claude Opus 5.5，模型 ID 填 `claude-opus-5-5`。OpenLux 中转约价见安装文档。在侧栏配置 API 地址、密钥和模型。
-- 语音识别：本地运行 Qwen3-ASR + ForcedAligner（默认），或在侧栏选择 ElevenLabs、MAI-Transcribe-2。MAI 可使用 Azure Speech 密钥或 OpenRouter 密钥（在侧栏填写）；音频会发送到选定的服务商，可能产生费用。WhisperX 是可选后端，安装时可以选择加装，见 [WhisperX（可选）](../docs/pages/docs/whisperx-manual.zh-CN.md)。 FonadaLabs Kapture 3.1 支持印地语/印地英语混说、孟加拉语、泰米尔语、泰卢固语等印度语言，按语句计时；音频会发送到 FonadaLabs，可能产生费用。
+- 语音识别：本地运行 Qwen3-ASR + ForcedAligner（默认），或在侧栏选择 ElevenLabs Scribe v3、MAI-Transcribe-2。MAI 可使用 Azure Speech 密钥或 OpenRouter 密钥（在侧栏填写）；音频会发送到选定的服务商，可能产生费用。WhisperX 是可选后端，安装时可以选择加装，见 [WhisperX（可选）](../docs/pages/docs/whisperx-manual.zh-CN.md)。 FonadaLabs Kapture 3.1 支持印地语/印地英语混说、孟加拉语、泰米尔语、泰卢固语等印度语言，按语句计时；音频会发送到 FonadaLabs，可能产生费用。
 - TTS：OpenAI、Fish Audio、SiliconFlow Fish/CosyVoice2、GPT-SoVITS、Edge TTS、F5-TTS、ModelBest VoxCPM，以及 `core/tts_backend/custom_tts.py` 中的自定义适配器。
 
-详细的安装、LLM 配置和使用说明可以参见文档：[English](/docs/pages/docs/start.en-US.md) | [简体中文](/docs/pages/docs/start.zh-CN.md)
+安装、服务商配置与使用说明见在线文档：[简体中文](https://docs.videolingo.io/docs/start) | [English](https://docs.videolingo.io/en-US/docs/start)。仓库内也可直接阅读：[简体中文](/docs/pages/docs/start.zh-CN.md) | [English](/docs/pages/docs/start.en-US.md)。
 
 ## 当前限制
 1. 背景噪音和各语言的对齐模型会影响识别及词级时间戳，人声分离可能有所帮助。数字、符号可能缺少可靠的词级时间，需要检查生成的字幕。
@@ -149,7 +149,7 @@ uv run start.py --api
 
 本项目采用 Apache 2.0 许可证，衷心感谢以下开源项目的贡献：
 
-[Qwen3-ASR](https://github.com/Qwen/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
+[Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
 
 ## 📬 联系
 
@@ -160,4 +160,4 @@ uv run start.py --api
 
 ## ⭐ Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=Huanshere/VideoLingo&type=Timeline)](https://star-history.com/#Huanshere/VideoLingo&Timeline)
+[![Star History Chart](https://api.star-history.com/svg?repos=Huanshere/VideoLingo&type=Date)](https://www.star-history.com/#Huanshere/VideoLingo&Date)

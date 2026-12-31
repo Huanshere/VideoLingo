@@ -9,32 +9,38 @@ VideoLingo 使用大模型进行翻译，TTS 仅在配音时需要。服务商�
 多个步骤需要结构化 JSON。选择接口实际支持的模型，参数量本身不能证明翻译质量
 或 JSON 可靠性。仅在服务支持时开启 JSON 模式。
 
-推荐使用 [OpenLux](https://www.openlux.ai/register?aff=wKYu) 中转，API 地址填 `https://api.openlux.ai/v1`。模型可按下面三档选。价格为 OpenLux 常见自动路由分组下的实测约价（美元 / 百万 token，随分组浮动）：
+推荐使用 [OpenLux](https://www.openlux.ai/register?aff=wKYu) 中转，API 地址填 `https://api.openlux.ai/v1`。以下三个模型仍在 OpenLux 的公开目录中，表中为 2026-12-30 查询的示例分组低上下文档价格（美元 / 百万 token）。实际价格取决于令牌分组、上下文长度和服务商调整。
 
-| 建议 | 模型 ID | 输入 | 输出 |
-|:-----|:--------|-----:|-----:|
-| 默认，性价比高 | `gpt-6-luna` | $0.006 | $0.029 |
-| 质量更好 | `gpt-6-sol` | $0.074 | $0.37 |
-| 质量最好 | `claude-opus-5-5` | $0.71 | $3.53 |
+| 建议 | 模型 ID（实时价格） | 示例分组 | 输入 | 输出 |
+|:---|:---|:---|---:|---:|
+| 默认，低成本 | [`gpt-6-luna`](https://www.openlux.ai/pricing/model/gpt-6-luna) | Azure-Gpt-4 | $0.044 | $0.22 |
+| 可选的更高规格模型 | [`gpt-6-sol`](https://www.openlux.ai/pricing/model/gpt-6-sol) | Codex-Gpt-1 | $0.0735 | $0.3677 |
+| 可选的 Claude 模型 | [`claude-opus-5-5`](https://www.openlux.ai/pricing/model/claude-opus-5-5) | Claude-Code-1 | $0.7059 | $3.529 |
 
 也可以使用其他兼容服务，例如 OpenRouter，地址填 `https://openrouter.ai/api/v1`，或使用本地兼容服务。即使服务不验证凭据，应用仍要求密钥字段非空，只有在服务明确忽略密钥时才使用占位值。Edge TTS 需要联网，不是离线语音合成。
 
 ### 2. **TTS 的 API**
 VideoLingo提供了多种 tts 接入方式，以下是对比（如不使用配音可跳过）
 
-| TTS 方案 | 提供商 | 优点 | 缺点 | 中文效果 | 非中文效果 |
-|:---------|:---------|:-----|:-----|:---------|:-----------|
-| 🎙️ OpenAI TTS | [OpenLux](https://www.openlux.ai/register?aff=wKYu) | 情感真实 | 中文听起来像外国人 | 😕 | 🤩 |
-| 🎙️ Fish Audio | [Fish Audio](https://fish.audio) | 克隆视频里的声音，也可以用 fish.audio 上的任意音色 | API 需付费 | 🤩 | 😃 |
-| 🎙️ SiliconFlow FishTTS | [硅基流动](https://cloud.siliconflow.cn/i/ttKDEsxE) | 语音克隆 | 克隆效果不稳定 | 😃 | 😃 |
-| 🗣️ ModelBest VoxCPM | ModelBest | 多语言、逐字稿引导的声音克隆 | 需要付费云端 API | 🤩 | 🤩 |
-| Edge TTS | 在线服务 | 此适配器无需单独 API 密钥 | 需要联网 | — | — |
-| 🗣️ GPT-SoVITS | 本地 | 最强语音克隆 | 只支持中英文，需要本地训练推理，配置麻烦 | 🏆 | 🚫 |
+| TTS 方案 | 提供商 | 使用方式 |
+|:---|:---|:---|
+| Edge TTS（默认） | 在线服务 | 无需单独 API 密钥，需要联网 |
+| OpenAI 兼容 TTS | [OpenLux](https://www.openlux.ai/register?aff=wKYu) 或兼容服务 | 固定音色，需确定接口和模型可用 |
+| OpenRouter TTS | [OpenRouter](https://openrouter.ai/google/gemini-2.5-flash-tts) | Gemini 2.5 Flash TTS，Kore 音色，需单独密钥 |
+| Fish Audio | [Fish Audio](https://fish.audio) | 视频音色克隆或固定音色 |
+| SiliconFlow FishTTS | [硅基流动](https://cloud.siliconflow.cn/i/ttKDEsxE) | 预设、上传或动态参考声音 |
+| SiliconFlow CosyVoice2 | [硅基流动](https://cloud.siliconflow.cn/i/ttKDEsxE) | 参考音频克隆或预设音色 |
+| GPT-SoVITS | 本地 | 当前适配器支持中文、英文，需本地推理环境 |
+| F5-TTS | [302.ai](https://302.ai/) | 当前适配器使用云端语音克隆 API |
+| VoxCPM | [ModelBest](https://platform.modelbest.cn/console/docs/api/audio) | 默认音色、参考音频或逐字稿引导的克隆 |
+| 自定义 TTS | 自行集成 | 修改 `core/tts_backend/custom_tts.py` |
 
-- SiliconFlow FishTTS 请在 [硅基流动](https://cloud.siliconflow.cn/i/ttKDEsxE) 获取key，注意克隆功能需要付费充值积分；
+云服务的配额、价格、语言和音色由服务商决定。下述适配器列表反映当前开源代码的接入情况，实际调用需使用有效的账号与密钥。
+
+- SiliconFlow FishTTS / CosyVoice2 请在 [硅基流动](https://cloud.siliconflow.cn/i/ttKDEsxE) 获取 key，具体费用与模型支持见[硅基流动语音合成文档](https://docs.siliconflow.cn/docs/userguide/capabilities/text-to-speech)；
 - OpenAI TTS 使用 [OpenLux](https://www.openlux.ai/register?aff=wKYu)，和 LLM 用同一个 key 即可。其他兼容 OpenAI 语音接口的服务，可以在 `config.yaml` 里修改 `openai_tts.base_url` 和 `openai_tts.model`；
-- Fish Audio 请在 [fish.audio](https://fish.audio/app/api-keys/) 获取 key。API 按用量计费，账户里需要有余额，克隆不另外收费；
-- F5-TTS 仅支持 [302AI](https://gpt302.saaslink.net/C2oHR9)，克隆视频里的声音；
+- Fish Audio 请在 [Fish Audio API Keys](https://fish.audio/app/developers/api-keys/) 获取 key，按服务商当前的计费和账户额度使用；
+- F5-TTS 可通过 [302.ai](https://302.ai/) 获取 API Key，参见[接口文档](https://doc.302.ai/api-243947256)。它使用视频中的参考音频克隆声音；
 - ModelBest VoxCPM 需要在侧栏填写 API Key。模型 ID 默认使用已验证的 `VoxCPM2`，也可手动修改为账号下其他具备 `speech_synthesis` 能力的模型。平台目前没有暴露 VoxCPM 音色列表，适配器固定使用协议要求的 `default`。可选择 **默认音色**（只发送文本）、**音色克隆**（发送 `ref_audio`，不要求逐字稿）或 **高保真克隆**（额外发送 `prompt_audio` 与 `prompt_text`）。音色克隆模式支持在侧栏上传一段参考音频并用于整段视频；高保真模式还会显示与该音频逐字对应的原文输入框。未上传时，优先使用当前句的干净原声。如果这段录音不可用，只在有说话人标签时尝试同一人的其他干净片段，高保真模式同时使用该片段的原文。仍无合适参考时，仅该句使用默认音色。
 > 自定义 TTS 适配器位于 `core/tts_backend/custom_tts.py`。
 
@@ -52,7 +58,7 @@ VideoLingo提供了多种 tts 接入方式，以下是对比（如不使用配�
 <details>
 <summary>OpenAI 声音怎么选？</summary>
 
-声音列表可以在 [官网](https://platform.openai.com/docs/guides/text-to-speech/voice-options) 找到，例如 `alloy`, `echo`, `nova`等，在 `config.yaml` 中修改 `openai_tts.voice` 即可。默认模型是 `gpt-4o-mini-tts`。
+声音列表可以参考 [OpenAI 语音文档](https://developers.openai.com/api/docs/guides/text-to-speech#voice-options)，如 `alloy`、`echo`、`nova`。在 `config.yaml` 修改 `openai_tts.voice`。当前 OpenLux/自定义接口默认模型为 `gpt-4o-mini-tts`。OpenAI 官方将于 **2027-01-06** 下线该模型及旧版 Speech API 模型（见[弃用公告](https://developers.openai.com/api/docs/deprecations)）。官方替代模型使用 Realtime API，无法直接填到现有 Speech API 字段中。请确认中转服务的后续兼容性，或选用 Fish Audio、Edge TTS、OpenRouter TTS 等其他配音方式。
 
 </details>
 <details>
@@ -60,10 +66,10 @@ VideoLingo提供了多种 tts 接入方式，以下是对比（如不使用配�
 
 在页面里选择服务商 `Fish Audio`，有两种模式：
 
-- **视频里的声音（克隆）**：默认模式。取视频开头 15-30 秒的人声作为所有句子的参考，不会在你的 Fish Audio 账户里保存任何东西。请只克隆你有权使用的声音。
-- **固定音色**：列表里自带两个音色，`语彤` 和 `浩然`。想用其他音色时，选择 `fish.audio 上的其他音色`，在 [fish.audio](https://fish.audio) 找到喜欢的音色并打开，把页面网址或 ID 粘贴进来即可。
+- **视频里的声音（克隆）**：默认模式。从可用的干净人声片段选择约 15–30 秒参考音频，存在说话人标签时优先使用相同说话人的片段；缺少合适参考时回退到预设或默认音色。参考音频和文本会发送给 Fish Audio。请只克隆你有权使用的声音。
+- **固定音色**：配置内预置了两个音色，[语彤](https://fish.audio/m/74c6aba5cbf94a15bbdc547ffce5cb38/) 和 [浩然](https://fish.audio/m/d675c275d1d44e57b4ef3840c5a23209/)，具体使用权限以 Fish Audio 为准。想用其他音色时，选择 `fish.audio 上的其他音色`，在 [fish.audio](https://fish.audio) 找到喜欢的音色并打开，把页面网址或 ID 粘贴进来即可。
 
-想把喜欢的音色放进列表，在 `config.yaml` 的 `fish_audio.voices` 里添加名字和 ID。模型是 `fish_audio.model`，默认 `s2.1-pro`。
+想把喜欢的音色放进列表，在 `config.yaml` 的 `fish_audio.voices` 里添加名字和 ID。模型通过 `fish_audio.model` 设置，代码当前默认 `s2.1-pro`。可参考 [Fish Audio 模型与语音合成说明](https://docs.fish.audio/features/text-to-speech) 选择账户支持的模型，如更新的 `s3-pro`；旧 `s1` 已安排于 2026-12-31 退役。
 
 </details>
 
@@ -78,7 +84,7 @@ Edge TTS 是默认的配音方式，不需要 API 密钥。运行 `edge-tts --li
 <details>
 <summary>GPT-SoVITS-v2 使用教程</summary>
 
-1. 前往 [官方的语雀文档](https://www.yuque.com/baicaigongchang1145haoyuangong/ib3g1e/dkxgpiy9zb96hob4#KTvnO) 查看配置要求并下载整合包。
+1. 前往 [GPT-SoVITS 官方仓库](https://github.com/RVC-Boss/GPT-SoVITS) 和 [语雀 v2 文档](https://www.yuque.com/baicaigongchang1145haoyuangong/ib3g1e/dkxgpiy9zb96hob4#KTvnO) 查看配置要求并下载整合包。
 
 2. 将 `GPT-SoVITS-v2-xxx` 与 `VideoLingo` 放在同一个目录下。**注意是两文件夹并列。**
 
@@ -90,7 +96,7 @@ Edge TTS 是默认的配音方式，不需要 API 密钥。运行 `edge-tts --li
    - 在 VideoLingo 网页的侧边栏中，将 `GPT-SoVITS 角色` 配置为 `你喜欢的英文角色名`。
 
    b. 使用预训练模型：
-   - 从 [这里](https://vip.123pan.cn/1817874751/8137723) 下载我的模型，解压后覆盖到 `GPT-SoVITS-v2-xxx`。
+   - 历史示例模型仍可从 [原下载链接](https://vip.123pan.cn/1817874751/8137723) 获取；仅使用有授权的模型，解压后覆盖到 `GPT-SoVITS-v2-xxx`。
    - 在 `GPT-SoVITS 角色` 配置为 `Huanyuv2`。
 
    c. 使用其他训练好的模型：
@@ -155,7 +161,7 @@ uv run start.py
 
 安装前会测试官方源和国内镜像（8 个 PyPI 镜像、2 个 PyTorch 镜像）的延迟和下载速度，给出推荐，按回车即采用。所选源可用时会在 VideoLingo 缓存中记住 90 天，不会修改 pip 的配置；如果你已经给 pip 配置了下载源，则保持不变。直接运行 `setup_env.py` 或 `installer.py` 时默认使用官方源，可用 `--network auto`（自动选较快的）、`ask`、`mirror` 或 `direct` 指定。安装过程的提示跟随系统语言。
 
-![tutorial](./zh_page.png)
+启动后，侧栏先选择显示语言、填写 LLM 的 API 地址、密钥和模型，再选择识别语言、目标语言和可选配音方式。主界面下载或上传视频，生成字幕后再按需生成配音。
 
 <a id="asr-runtime"></a>
 ### 语音识别（Qwen3-ASR + ForcedAligner）
@@ -203,11 +209,15 @@ uv run start.py
 
 使用这个引擎时每个窗口最长 90 秒，因为 audio.cpp 的强制对齐模型会拒绝约 115 秒及以上的片段。音频以 16 kHz WAV 通过 HTTP 发给服务端。识别缓存会把 audio.cpp 的结果和其他引擎分开，但不记录服务端用的是哪个 GGUF 文件或哪个 audio.cpp 版本：更换后请删除 `.cache/asr` 再重新识别。
 
+#### 可选的 ElevenLabs Scribe v3
+
+在侧栏选择 **ASR Runtime → ElevenLabs**，填写 ElevenLabs API Key。当前适配器使用 `scribe_v3`，通过 [Speech to Text API](https://elevenlabs.io/docs/api-reference/speech-to-text/convert) 请求词级时间戳和说话人标签。音频上传到 ElevenLabs，可能收费。[旧版 Scribe v1 已下线](https://elevenlabs.io/docs/changelog/2026/6/8)，旧版本的 VideoLingo 需要升级后才能使用此服务；若最新 Release 尚未包含此修复，请从 main 分支源码安装。
+
 #### 可选的 MAI-Transcribe-2（Azure Speech 或 OpenRouter）
 
 在侧栏选择 **ASR Runtime → MAI-Transcribe-2**，再选择 **Azure Speech** 或 **OpenRouter**。Azure 使用 `whisper.mai_api_key` 和 `whisper.mai_region`（例如 `eastus`、资源终结点，或留空自动检测）；OpenRouter 使用单独的密钥输入框 `whisper.mai_openrouter_api_key`，不需要 Azure 区域。旧配置未设置 `whisper.mai_provider` 时仍使用 Azure。默认识别方式仍是本地 Qwen3-ASR。
 
-Azure MAI 使用快速转写 API；OpenRouter 使用[专用音频转写 API](https://openrouter.ai/docs/guides/overview/multimodal/stt) 和 `microsoft/mai-transcribe-2` 模型。两种方式都请求清理后的文本及词级时间戳。OpenRouter 会将音频拆为约两分钟的片段，以适应处理超时限制。音频会发送到选定的云服务商，可能产生费用。Azure MAI-Transcribe-2 目前为无 SLA 的公开预览；请确认资源区域支持该模型。缓存会区分服务商及 API 版本，但不包含密钥或 Azure 区域。[#618 的贡献者评测](https://github.com/Huanshere/VideoLingo/pull/618)比较的是 MAI 与 WhisperX，尚未比较当前默认的 Qwen3-ASR。
+Azure MAI 使用快速转写 API；OpenRouter 使用[专用音频转写 API](https://openrouter.ai/docs/guides/overview/multimodal/stt) 和 `microsoft/mai-transcribe-2` 模型。两种方式都请求清理后的文本及词级时间戳。OpenRouter 会将音频拆为约两分钟的片段，以适应处理超时限制。音频会发送到选定的云服务商，可能产生费用。Azure MAI-Transcribe-2 的区域及可用状态请查阅 [Microsoft 官方文档](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe)，OpenRouter 价格及可用情况见 [MAI-Transcribe-2 模型页](https://openrouter.ai/microsoft/mai-transcribe-2)。缓存会区分服务商及 API 版本，但不包含密钥或 Azure 区域。[#618 的贡献者评测](https://github.com/Huanshere/VideoLingo/pull/618)比较的是 MAI 与 WhisperX，尚未比较当前默认的 Qwen3-ASR。
 
 #### 可选的 FonadaLabs Kapture 3.1（印度语言）
 
@@ -282,6 +292,6 @@ Excel 批处理已由本地 HTTP API 替代，与 Streamlit 共用处理流程�
 
 ### OpenRouter 语音预设
 
-如需使用可选的 OpenRouter TTS，请在配音设置中选择 **OpenRouter**，并输入 OpenRouter API 密钥。文本会发送给 OpenRouter，可能产生费用。根据 [OpenRouter TTS 文档](https://openrouter.ai/docs/guides/overview/multimodal/tts)，Gemini TTS 支持 WAV 格式。该预设使用 `google/gemini-2.5-flash-tts` 模型和 `Kore` 音色，通过 `https://openrouter.ai/api/v1/audio/speech` 输出 WAV 音频。可用性和价格由 OpenRouter 决定；本项目尚未对这项集成做过实际联网验证。
+如需使用可选的 OpenRouter TTS，请在配音设置中选择 **OpenRouter**，并输入 OpenRouter API 密钥。文本会发送给 OpenRouter，可能产生费用。根据 [OpenRouter TTS 文档](https://openrouter.ai/docs/guides/overview/multimodal/tts)，Gemini TTS 支持 WAV 格式。该预设使用 `google/gemini-2.5-flash-tts` 模型和 `Kore` 音色，通过 `https://openrouter.ai/api/v1/audio/speech` 输出 WAV 音频。模型列于 [OpenRouter 模型页](https://openrouter.ai/google/gemini-2.5-flash-tts)。实际可用性、价格及账户权限由 OpenRouter 决定；这项集成尚未做过实际联网合成验证。
 
 手动配置时，请设置 `tts_method: openai_tts`、`openai_tts.provider: openrouter`，并填写 `openai_tts.openrouter_api_key`。OpenRouter 密钥与 `openai_tts.api_key` 分开填写；`base_url`、`model` 和 `voice` 是 OpenLux/自定义服务的旧配置，不会覆盖这个预设。仅支持 Kore 音色。要切回 OpenLux，可在界面中选择它，或设置 `provider: openlux`。如果旧的 `base_url` 里填的是 OpenRouter 地址，程序会拒绝该配置，以免把旧密钥发送给 OpenRouter。

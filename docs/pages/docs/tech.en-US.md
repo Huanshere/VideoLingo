@@ -10,7 +10,7 @@ The following outlines the core technical modules and workflows:
 
 **1. Installation and Setup:**
 
-*   `install.py`: The primary installation script. Automates dependency installation (including PyTorch with GPU/CPU detection), environment configuration (languages, PyPI mirror), FFmpeg checks, Noto font installation (Linux), and launching the Streamlit application.
+*   `start.py` and `installer.py`: Start the application (or local HTTP API) and create or repair the Python 3.12 environment, install platform-specific dependencies and FFmpeg, and manage package source selection. `install.py` remains a compatibility wrapper.
 *   `setup.py`: A standard Python project setup file, utilizing `setuptools`. Defines project metadata (name, version) and dependencies (read from `requirements.txt`) for packaging and installation via pip.
 
 **2. Video Acquisition Module:**
@@ -23,8 +23,9 @@ The following outlines the core technical modules and workflows:
 *   `core/asr_backend/audio_preprocess.py`: Contains fundamental functions for preparing audio: volume normalization (`pydub`), video-to-audio conversion (`ffmpeg`), silence detection (`ffmpeg`), audio duration calculation (`ffmpeg`), splitting long audio files into manageable segments, processing ASR results into DataFrames, saving results, and storing detected languages.
 *   `core/asr_backend/qwen_asr_local.py`: Default local ASR. Transcribes the raw audio with Qwen3-ASR (1.7B/0.6B) and aligns the text against the vocal track with Qwen3-ForcedAligner-0.6B, in windows of at most 180 s cut at low-energy points. Picks MLX (mlx-audio, 8-bit) on Apple Silicon and the official qwen-asr transformers backend elsewhere, re-attaches punctuation that the aligner strips, and returns the same segment/word structure as WhisperX.
 *   `core/asr_backend/whisperX_local.py`: Optional backend (`whisper.backend: whisperx`), added with `uv run start.py --whisperx`; see [WhisperX (optional)](whisperx-manual.en-US.md). Implements local audio transcription using the WhisperX library. Optimizes performance based on available hardware (GPU/CPU), handles model downloads (with mirror checking), performs transcription and alignment, adjusts timestamps, and manages GPU memory.
-*   `core/asr_backend/elevenlabs_asr.py`: Implements audio transcription using the ElevenLabs Speech to Text API, handling audio slicing, API interaction, format conversion (ElevenLabs to Whisper-like format), and temporary file management.
-*   `core/_2_asr.py`: Orchestrates audio preparation, optional vocal separation, recognition with local Qwen3-ASR (default), optional WhisperX, or ElevenLabs, content-addressed result caching, and result export.
+*   `core/asr_backend/elevenlabs_asr.py`: Implements audio transcription using the ElevenLabs Scribe v3 Speech to Text API, handling audio slicing, API interaction, format conversion (ElevenLabs to Whisper-like format), and temporary file management.
+*   `core/asr_backend/mai_asr.py`: Optional MAI-Transcribe-2 via Azure Speech or OpenRouter, with provider-specific requests and word timestamps.
+*   `core/_2_asr.py`: Orchestrates audio preparation, optional vocal separation, recognition with local Qwen3-ASR (default), optional WhisperX, ElevenLabs, or MAI-Transcribe-2 (Azure or OpenRouter), content-addressed result caching, and result export.
 
 **4. Text Processing and Translation Module (`core`, `core/spacy_utils`):**
 
@@ -56,7 +57,7 @@ The following outlines the core technical modules and workflows:
     *   `core/tts_backend/custom_tts.py`: Placeholder/template for integrating custom TTS engines.
     *   `core/tts_backend/edge_tts.py`: Interface to Microsoft Edge TTS using the `edge-tts` command-line tool.
     *   `core/tts_backend/gpt_sovits_tts.py`: Interface to a local GPT-SoVITS server, including server startup logic.
-    *   `core/tts_backend/openai_tts.py`: Interface to the OpenAI Text-to-Speech API.
+    *   `core/tts_backend/openai_tts.py`: OpenAI-compatible speech endpoint adapter, including the OpenLux/custom provider and optional OpenRouter Gemini TTS preset.
     *   `core/tts_backend/voxcpm_tts.py`: ModelBest VoxCPM streaming speech API with optional transcript-guided voice cloning.
     *   `core/tts_backend/sf_cosyvoice2.py`: Interface to the SiliconFlow CosyVoice2 TTS API, supporting reference audio.
     *   `core/tts_backend/sf_fishtts.py`: Interface to the SiliconFlow Fish TTS API, supporting preset, custom, and dynamic voice modes with reference audio.

@@ -10,7 +10,7 @@ Videolingo 是一个高度集成的视频翻译系统，能够自动执行一系
 
 **1. 安装和设置：**
 
-*   `install.py`: 主要安装脚本。自动化依赖项安装（包括带有 GPU/CPU 检测的 PyTorch）、环境配置（语言、PyPI 镜像）、FFmpeg 检查、Noto 字体安装 (Linux) 以及启动 Streamlit 应用程序。
+*   `start.py` 与 `installer.py`：启动应用或本地 HTTP API，创建及修复 Python 3.12 环境，安装平台相关依赖和 FFmpeg，并管理下载源选择。`install.py` 为兼容旧用法的入口。
 *   `setup.py`: 标准 Python 项目设置文件，使用 `setuptools`。定义项目元数据（名称、版本）和依赖项（从 `requirements.txt` 读取），用于通过 pip 进行打包和安装。
 
 **2. 视频获取模块：**
@@ -23,8 +23,9 @@ Videolingo 是一个高度集成的视频翻译系统，能够自动执行一系
 *   `core/asr_backend/audio_preprocess.py`: 包含准备音频的基本功能：音量标准化 (`pydub`)、视频到音频的转换 (`ffmpeg`)、静音检测 (`ffmpeg`)、音频时长计算 (`ffmpeg`)、将长音频文件拆分为可管理的片段、将 ASR 结果处理为 DataFrames、保存结果以及存储检测到的语言。
 *   `core/asr_backend/qwen_asr_local.py`: 默认的本地 ASR。用 Qwen3-ASR（1.7B/0.6B）转写原始音频，再用 Qwen3-ForcedAligner-0.6B 把文本对齐到人声音轨；音频按不超过 180 秒、在低能量处切分的窗口处理。Apple Silicon 上使用 MLX（mlx-audio，8bit），其他平台使用官方 qwen-asr 的 transformers 后端；把对齐时去掉的标点贴回词上，输出与 WhisperX 相同的 segment/word 结构。
 *   `core/asr_backend/whisperX_local.py`: 可选后端（`whisper.backend: whisperx`），用 `uv run start.py --whisperx` 加装，见 [WhisperX（可选）](whisperx-manual.zh-CN.md)。使用 WhisperX 库实现本地音频转录。根据可用硬件（GPU/CPU）优化性能，处理模型下载（具有镜像检查），执行转录和对齐，调整时间戳，并管理 GPU 内存。
-*   `core/asr_backend/elevenlabs_asr.py`: 使用 ElevenLabs 语音转文本 API 实现音频转录，处理音频切片、API 交互、格式转换（ElevenLabs 到类似 Whisper 的格式）和临时文件管理。
-*   `core/_2_asr.py`: 统筹音频准备、可选的人声分离、识别（本地 Qwen3-ASR（默认）、可选的 WhisperX 或 ElevenLabs）、按内容寻址的识别结果缓存以及结果导出。
+*   `core/asr_backend/elevenlabs_asr.py`: 使用 ElevenLabs Scribe v3 语音转文本 API 实现音频转录，处理音频切片、API 交互、格式转换（ElevenLabs 到类似 Whisper 的格式）和临时文件管理。
+*   `core/asr_backend/mai_asr.py`：可选的 MAI-Transcribe-2 云识别，支持 Azure Speech 或 OpenRouter 请求及词级时间轴。
+*   `core/_2_asr.py`: 统筹音频准备、可选的人声分离、识别（本地 Qwen3-ASR（默认）、可选的 WhisperX、ElevenLabs 或 MAI-Transcribe-2（Azure 或 OpenRouter））、按内容寻址的识别结果缓存以及结果导出。
 
 **4. 文本处理和翻译模块 (`core`, `core/spacy_utils`):**
 
@@ -56,7 +57,7 @@ Videolingo 是一个高度集成的视频翻译系统，能够自动执行一系
     *   `core/tts_backend/custom_tts.py`: 用于集成自定义 TTS 引擎的占位符/模板。
     *   `core/tts_backend/edge_tts.py`: 使用 `edge-tts` 命令行工具的 Microsoft Edge TTS 的接口。
     *   `core/tts_backend/gpt_sovits_tts.py`: 本地 GPT-SoVITS 服务器的接口，包括服务器启动逻辑。
-    *   `core/tts_backend/openai_tts.py`: OpenAI 文本转语音 API 的接口。
+    *   `core/tts_backend/openai_tts.py`: OpenAI 兼容的语音接口适配器，支持 OpenLux/自定义服务以及可选的 OpenRouter Gemini TTS 预设。
     *   `core/tts_backend/voxcpm_tts.py`: ModelBest VoxCPM 流式语音接口，支持可选的逐字稿引导声音克隆。
     *   `core/tts_backend/sf_cosyvoice2.py`: SiliconFlow CosyVoice2 TTS API 的接口，支持参考音频。
     *   `core/tts_backend/sf_fishtts.py`: SiliconFlow Fish TTS API 的接口，支持具有参考音频的预设、自定义和动态语音模式。
