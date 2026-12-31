@@ -3,28 +3,19 @@ title: VideoLingo
 ---
 
 import Landing from '@/components/landing'
+import { getLandingProps } from '@/lib/github-stats'
 
-export const getStaticProps = ({ params }) => {
-    return Promise.all([
-        fetch(`https://api.github.com/repos/Huanshere/VideoLingo`).then(res => res.json()),
-        fetch(`https://api.github.com/repos/Huanshere/VideoLingo/contributors?per_page=16`).then(res => res.json())
-    ]).then(([repo, stargazers]) => ({
-        props: {
-            ssg: {
-                stars: repo.stargazers_count,
-                recentStargazers: stargazers
-            }
-        },
-        revalidate: 60
-    }))
-}
+export const getStaticProps = getLandingProps
 
 export default function Component() {
     const landingData = {
         hero: {
             title: "VideoLingo: Connecting Every Frame Across the World",
-            description: "Netflix-level subtitle cutting, translation, alignment, and even dubbing - one-click fully automated video localization AI subtitle team",
-            videoSrc: "/videos/demo.mp4"
+            description: "Open-source video localization with word-level subtitles, context-aware translation and optional dubbing.",
+            videoSrc: "/videos/demo.mp4",
+            onlineLabel: "Try Online",
+            docsLabel: "Installation Guide",
+            docsLocale: "en-US"
         },
         features: {
             title: "Powerful Features, Unleash Creativity",
@@ -36,27 +27,27 @@ export default function Component() {
                 },
                 {
                     title: 'Context-Aware Translation',
-                    description: 'GPT summarizes and extracts terminology knowledge base, achieving context-coherent translation, making every sentence natural and fluent.',
+                    description: 'The selected language model uses contextual summaries and terminology to improve consistency across subtitles.',
                     icon: 'ArrowRight',
                 },
                 {
-                    title: 'Three-Step Translation Process',
-                    description: 'Direct translation - Reflection - Paraphrasing, multiple safeguards, rivaling the quality of professional subtitle team translations.',
+                    title: 'Context-Aware Translation Workflow',
+                    description: 'Direct translation with optional reflection and natural rewriting. Quality depends on the selected model and source audio.',
                     icon: 'CheckCircle',
                 },
                 {
                     title: 'Precise Subtitle Alignment',
-                    description: 'Using Qwen3-ASR with Qwen3-ForcedAligner for word-level timeline subtitle recognition, ensuring every word is accurately synchronized.',
+                    description: 'Qwen3-ASR and Qwen3-ForcedAligner provide word-level timestamps locally. Cloud ASR and optional WhisperX are also available.',
                     icon: 'ArrowRight',
                 },
                 {
                     title: 'High-Quality Dubbing',
-                    description: 'Supports various TTS solutions, including high-quality personalized dubbing with GPT-SoVITS technology, making videos more appealing.',
+                    description: 'Choose from local and cloud TTS, including voice cloning and configurable dubbing timing.',
                     icon: 'CheckCircle',
                 },
                 {
                     title: 'Developer-Friendly',
-                    description: 'Structured file design, convenient for developers to customize and extend functionality. Supports multiple deployment methods.',
+                    description: 'Run locally on Windows, macOS or Linux, use Docker on NVIDIA Linux, or automate the workflow with the local HTTP API.',
                     icon: 'ArrowRight',
                 },
             ]
@@ -86,15 +77,15 @@ export default function Component() {
             items: [
                 {
                     question: "How is the translation quality?",
-                    description: "We strictly adhere to Netflix subtitle standards, using the most advanced Claude 3.5 model for multi-step translation."
+                    answer: "Choose an OpenAI-compatible model that produces reliable structured JSON. VideoLingo uses contextual terminology and optional rewriting; subtitle accuracy depends on the input and the chosen models."
                 },
                 {
                     question: "How long does it take to process a video?",
-                    answer: "Processing time depends on the length of the video and the selected services. Typically, a 60-minute video takes about 40 minutes to complete translation and dubbing."
+                    answer: "Processing time depends on video duration, hardware, recognition engine, translation model, dubbing settings and service latency. There is no fixed processing time."
                 },
                 {
                     question: "How is it priced?",
-                    answer: "VideoLingo is an open-source project that has already gained 3k+ stars on Github. A commercial version with more features is coming soon~"
+                    answer: "The local edition is open source under Apache 2.0. API providers may charge for usage. The hosted VideoLingo service is already available with separate plans at videolingo.io."
                 },
             ]
         }

@@ -142,7 +142,30 @@ def test_elevenlabs_detects_the_language_when_none_is_set(elevenlabs, language, 
     elevenlabs.language = language
     result = elevenlabs.backend.transcribe_audio_elevenlabs("raw.mp3", "vocal.mp3", 0, 1)
     assert elevenlabs.sent[0]["data"]["language_code"] == sent and elevenlabs.sent[0]["timeout"]
+    assert elevenlabs.sent[0]["data"]["model_id"] == "scribe_v3"
+    assert elevenlabs.sent[0]["data"]["timestamps_granularity"] == "word"
     assert result["language"] == "de" and elevenlabs.saved == {"whisper.detected_language": "de"}
+
+
+def test_elevenlabs_scribe_v3_preserves_timestamps_and_speakers(elevenlabs):
+    elevenlabs.reply.json = lambda: {
+        "language_code": "eng", "text": "Hello world! Hi",
+        "words": [
+            {"text": "Hello", "type": "word", "start": 0.1, "end": 0.5, "speaker_id": "speaker_0"},
+            {"text": " ", "type": "spacing", "start": None, "end": None},
+            {"text": "world!", "type": "word", "start": 0.6, "end": 1.0, "speaker_id": "speaker_0"},
+            {"text": " ", "type": "spacing"},
+            {"text": "Hi", "type": "word", "start": 1.2, "end": 1.5, "speaker_id": "speaker_1"},
+        ],
+    }
+    result = elevenlabs.backend.transcribe_audio_elevenlabs("raw.mp3", "vocal.mp3", 10, 12)
+    assert result["language"] == "en"
+    first, second = result["segments"]
+    assert (first["text"], first["speaker_id"]) == ("Hello world!", "speaker_0")
+    assert first["words"][0]["start"] == pytest.approx(10.1)
+    assert first["words"][-1]["end"] == pytest.approx(11.0)
+    assert (second["text"], second["speaker_id"]) == ("Hi", "speaker_1")
+    assert second["start"] == pytest.approx(11.2)
 
 
 def test_elevenlabs_reports_the_error_of_the_service(elevenlabs):

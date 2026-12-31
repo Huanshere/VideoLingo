@@ -2,28 +2,17 @@
 
 ## 🌟 Overview ([Try VideoLingo Now!](https://videolingo.io))
 
-VideoLingo is an all-in-one video translation, localization, and dubbing tool aimed at generating Netflix-quality subtitles. It eliminates stiff machine translations and multi-line subtitles while adding high-quality dubbing, enabling global knowledge sharing across language barriers.
+VideoLingo is an open-source video localization tool that combines speech recognition, subtitle translation, segmentation and optional dubbing in a Streamlit interface. It produces subtitle files and can export subtitled or dubbed videos. Quality depends on the source audio, languages and selected models.
 
 Key features:
-- 🎥 YouTube video download via yt-dlp
 
-- **🎙️ Word-level subtitle recognition with Qwen3-ASR + ForcedAligner**
-
-- **📝 NLP and GPT-based subtitle segmentation**
-
-- **📚 GPT-generated terminology for coherent translation**
-
-- **🔄 3-step direct translation, reflection, and adaptation for professional-level quality**
-
-- **✅ Netflix-standard single-line subtitles only**
-
-- **🗣️ Dubbing alignment with GPT-SoVITS and other methods**
-
-- 🚀 One-click startup and output in Streamlit
-
-- 📝 Detailed logging with progress resumption
-
-Difference from similar projects: **Single-line subtitles only, superior translation quality, seamless dubbing experience**
+- YouTube video download via yt-dlp, plus local video and audio uploads.
+- Word-level recognition and alignment with Qwen3-ASR and ForcedAligner by default, with optional local and cloud ASR.
+- NLP- and LLM-based subtitle segmentation, terminology extraction and contextual translation.
+- Direct translation with optional reflection and natural rewriting.
+- Configurable subtitle length, bilingual subtitle styling, dubbing and background audio volume.
+- Multiple TTS methods, voice cloning and a local HTTP API.
+- Multilingual interface, detailed logs, and pause, resume and stop controls.
 
 ## 🎥 Demo
 
@@ -46,15 +35,9 @@ https://github.com/user-attachments/assets/47d965b2-b4ab-4a0b-9d08-b49a7bf3508c
 </tr>
 </table>
 
-### Language Support
+### Language support
 
-**Input Language Support(more to come):**
-
-🇺🇸 English 🤩 | 🇷🇺 Russian 😊 | 🇫🇷 French 🤩 | 🇩🇪 German 🤩 | 🇮🇹 Italian 🤩 | 🇪🇸 Spanish 🤩 | 🇯🇵 Japanese 😐 | 🇨🇳 Chinese* 😊
-
-> *Local recognition uses Qwen3-ASR (1.7B by default, 0.6B selectable).
-
-**Translation supports all languages, while dubbing language depends on the chosen TTS method.**
+The default local Qwen3-ASR model supports 30 languages. Select a recognition language or use automatic detection. Actual language coverage depends on the chosen ASR, translation model and TTS backend; mixed-language audio has recognition and alignment limitations.
 
 ## Installation
 
@@ -82,47 +65,50 @@ uv run start.py
 To start it later, run `uv run start.py` again from the VideoLingo folder.
 
 ### Docker
-For Linux NVIDIA containers, use Docker with a compatible driver and NVIDIA Container Toolkit. The image uses the same Python 3.12 setup; see [Docker docs](/docs/pages/docs/docker.en-US.md):
+For Linux NVIDIA containers, use Docker with a compatible driver and NVIDIA Container Toolkit. The image uses the same Python 3.12 setup; see [Docker docs](./docker.en-US.md):
 
 ```bash
 docker build -t videolingo .
 docker run -d -p 8501:8501 --gpus all videolingo
 ```
 
-## API
-The project supports OpenAI-Like API format and various dubbing interfaces:
-- Choose an OpenAI-compatible Chat Completions provider and a model capable of returning structured JSON. Set the API URL, key and model in the sidebar.
-- `edge-tts`, `openai-tts`, `siliconflow-fishtts`, `fish-tts`, `GPT-SoVITS`
+## Providers and local HTTP API
 
-For detailed installation, LLM configuration, and usage instructions, please refer to the documentation: [English](/docs/pages/docs/start.en-US.md) | [中文](/docs/pages/docs/start.zh-CN.md)
+- LLM: choose an OpenAI-compatible Chat Completions provider that can return structured JSON. Configure it in the sidebar.
+- ASR: local Qwen3-ASR + ForcedAligner by default; optional WhisperX, ElevenLabs Scribe v3 and MAI-Transcribe-2 (Azure or OpenRouter).
+- TTS: Edge TTS, OpenAI-compatible speech endpoints (OpenLux or a custom provider), OpenRouter TTS, Fish Audio, SiliconFlow FishTTS / CosyVoice2, GPT-SoVITS, 302.ai F5-TTS, ModelBest VoxCPM and a custom adapter.
+
+Cloud services can charge for usage and receive the audio or text sent to them. See the [Start guide](./start.en-US.md) or [简体中文](https://docs.videolingo.io/docs/start) for configuration.
+
+Start the local HTTP API with `uv run start.py --api` to automate the same processing pipeline used by Streamlit, replacing the old Excel batch mode. See the [API guide](https://github.com/Huanshere/VideoLingo/blob/main/docs/api.md).
 
 ## Current Limitations
 
 1. Transcription and word timestamps may be affected by background noise. For videos with loud background music, enable Voice Separation Enhancement: Qwen3-ASR still transcribes the original audio, while the ForcedAligner aligns against the separated vocals. Punctuation is re-attached to aligned words heuristically; in rare cases a word may lose its punctuation.
 
-2. Using weaker models can lead to errors during intermediate processes due to strict JSON format requirements for responses. If this error occurs, please delete the `output` folder and retry with a different LLM, otherwise repeated execution will read the previous erroneous response causing the same error.
+2. The LLM must return JSON matching the workflow schema. On failure, inspect `output/gpt_log/error.json`. Completed stages and successful responses may be reused on retry; changing the model alone does not rerun every completed step. Preserve existing output when troubleshooting.
 
-3. The dubbing feature may not be 100% perfect due to differences in speech rates and intonation between languages, as well as the impact of the translation step. However, this project has implemented extensive engineering processing for speech rates to ensure the best possible dubbing results.
+3. Dubbing quality depends on translation, the TTS service, the chosen voice and speech rate. Timing adjustment cannot guarantee natural delivery or perfect synchronization.
 
 4. **Multilingual video transcription recognition is only reliable for the main language**. Alignment runs with one language per audio window, so text and timing in other languages are not guaranteed.
 
-5. **Cannot dub multiple characters separately**; recognition does not distinguish speakers.
+5. Some recognition backends provide speaker labels, and some cloning methods use them to choose references. The workflow does not guarantee a consistent, independently assigned voice for every character.
 
 ## 📄 License
 
 This project is licensed under the Apache 2.0 License. Special thanks to the following open source projects for their contributions:
 
-[Qwen3-ASR](https://github.com/Qwen/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
+[Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
 
 ## 📬 Contact Us
 
 - Submit [Issues](https://github.com/Huanshere/VideoLingo/issues) or [Pull Requests](https://github.com/Huanshere/VideoLingo/pulls) on GitHub
-- Follow me on Twitter: [@Huanshere](https://twitter.com/Huanshere)
+- Follow me on Twitter: [@Huanshere](https://x.com/Huanshere)
 - Email me at: team@videolingo.io
 
 ## ⭐ Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=Huanshere/VideoLingo&type=Timeline)](https://star-history.com/#Huanshere/VideoLingo&Timeline)
+[![Star History Chart](https://api.star-history.com/svg?repos=Huanshere/VideoLingo&type=Date)](https://www.star-history.com/#Huanshere/VideoLingo&Date)
 
 ---
 

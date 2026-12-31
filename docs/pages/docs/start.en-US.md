@@ -10,32 +10,38 @@ Chat Completions, with structured JSON required by several processing steps.
 Use a model supported by your endpoint; parameter count alone does not establish
 translation quality or JSON reliability. Enable JSON mode only if supported.
 
-[OpenLux](https://www.openlux.ai/register?aff=wKYu) is the recommended relay. Set the API base URL to `https://api.openlux.ai/v1`. Pick one of the three models below. Prices are approximate OpenLux auto-routing group rates measured on the gateway (USD per 1M tokens; they vary by routing group):
+[OpenLux](https://www.openlux.ai/register?aff=wKYu) is the recommended relay. Set the base URL to `https://api.openlux.ai/v1`. The three models below are listed in the public OpenLux catalog. The examples are lower-context tier prices recorded on December 30, 2026 (USD per 1M tokens). Your actual rate depends on the token routing group, context length and provider updates.
 
-| Recommendation | Model ID | Input | Output |
-|:---------------|:---------|------:|-------:|
-| Default, best value | `gpt-6-luna` | $0.006 | $0.029 |
-| Better quality | `gpt-6-sol` | $0.074 | $0.37 |
-| Best quality | `claude-opus-5-5` | $0.71 | $3.53 |
+| Recommendation | Model ID (live pricing) | Example group | Input | Output |
+|:---|:---|:---|---:|---:|
+| Default, low cost | [`gpt-6-luna`](https://www.openlux.ai/pricing/model/gpt-6-luna) | Azure-Gpt-4 | $0.044 | $0.22 |
+| Optional higher-tier model | [`gpt-6-sol`](https://www.openlux.ai/pricing/model/gpt-6-sol) | Codex-Gpt-1 | $0.0735 | $0.3677 |
+| Optional Claude model | [`claude-opus-5-5`](https://www.openlux.ai/pricing/model/claude-opus-5-5) | Claude-Code-1 | $0.7059 | $3.529 |
 
 Other OpenAI-compatible providers also work, for example OpenRouter at `https://openrouter.ai/api/v1`, or a local compatible server. The application requires a non-empty key field even when that server does not authenticate requests; use a placeholder only for a server that explicitly ignores the key. Edge TTS requires network access and is not an offline synthesizer.
 
 ### 2. **TTS API**
 VideoLingo provides multiple TTS integration methods. Here's a comparison (skip if only using translation without dubbing)
 
-| TTS Solution | Provider | Pros | Cons | Chinese Effect | Non-Chinese Effect |
-|:---------|:---------|:-----|:-----|:---------|:-----------|
-| 🎙️ OpenAI TTS | [OpenLux](https://www.openlux.ai/register?aff=wKYu) | Realistic emotions | Chinese sounds foreign | 😕 | 🤩 |
-| 🎙️ Fish Audio | [Fish Audio](https://fish.audio) | Clones the voice of the video, or uses any voice of fish.audio | Paid API | 🤩 | 😃 |
-| 🎙️ SiliconFlow FishTTS | [SiliconFlow](https://cloud.siliconflow.cn/i/ttKDEsxE) | Voice Clone | Unstable cloning effect | 😃 | 😃 |
-| 🗣️ ModelBest VoxCPM | ModelBest | Multilingual, transcript-guided voice cloning | Requires a paid cloud API | 🤩 | 🤩 |
-| Edge TTS | Online service | No separate API key in this adapter | Requires network access | — | — |
-| 🗣️ GPT-SoVITS | Local | Best voice cloning | Only supports Chinese/English, requires local inference, complex setup | 🏆 | 🚫 |
+| TTS option | Provider | Usage |
+|:---|:---|:---|
+| Edge TTS (default) | Online service | No separate API key; network required |
+| OpenAI-compatible TTS | [OpenLux](https://www.openlux.ai/register?aff=wKYu) or compatible provider | Preset voices; check endpoint and model availability |
+| OpenRouter TTS | [OpenRouter](https://openrouter.ai/google/gemini-2.5-flash-tts) | Gemini 2.5 Flash TTS, Kore voice, separate key |
+| Fish Audio | [Fish Audio](https://fish.audio) | Video voice cloning or fixed voices |
+| SiliconFlow FishTTS | [SiliconFlow](https://cloud.siliconflow.cn/i/ttKDEsxE) | Preset, uploaded or dynamic reference voices |
+| SiliconFlow CosyVoice2 | [SiliconFlow](https://cloud.siliconflow.cn/i/ttKDEsxE) | Reference-audio cloning or preset voice |
+| GPT-SoVITS | Local | Current adapter supports Chinese and English; local inference required |
+| F5-TTS | [302.ai](https://302.ai/) | Cloud voice cloning API |
+| VoxCPM | [ModelBest](https://platform.modelbest.cn/console/docs/api/audio) | Default voice, reference audio or transcript-guided cloning |
+| Custom TTS | Your implementation | Edit `core/tts_backend/custom_tts.py` |
 
-- For SiliconFlow FishTTS, get key from [SiliconFlow](https://cloud.siliconflow.cn/i/ttKDEsxE), note that cloning feature requires paid credits;
+Cloud providers determine quotas, prices, languages and voices. The list reflects the integrations in the current source code; an actual request requires an eligible account and valid key.
+
+- For SiliconFlow FishTTS / CosyVoice2, get a key from [SiliconFlow](https://cloud.siliconflow.cn/i/ttKDEsxE), see the [SiliconFlow speech documentation](https://docs.siliconflow.cn/docs/userguide/capabilities/text-to-speech) for available models and billing;
 - For OpenAI TTS, use [OpenLux](https://www.openlux.ai/register?aff=wKYu) with the same key as for the LLM. Another service with the speech endpoint of OpenAI works with `openai_tts.base_url` and `openai_tts.model` in `config.yaml`;
-- For Fish Audio, get the key at [fish.audio](https://fish.audio/app/api-keys/). The API is billed by usage and needs credit in the account; cloning costs nothing extra;
-- For F5-TTS, use [302AI](https://gpt302.saaslink.net/C2oHR9). It clones the voice of the video;
+- For Fish Audio, get the key at [Fish Audio API Keys](https://fish.audio/app/developers/api-keys/). Charges and account credits depend on current provider terms;
+- For F5-TTS, use [302.ai](https://302.ai/) and see its [API reference](https://doc.302.ai/api-243947256). It clones a voice from video reference audio;
 - For ModelBest VoxCPM, set an API key in the sidebar. The model ID defaults to the verified `VoxCPM2` and remains editable for other models with the `speech_synthesis` capability. ModelBest does not currently expose a VoxCPM voice catalog, so the adapter uses the required `default` protocol value. Choose **Default Voice** for text-only synthesis, **Voice Clone** to send `ref_audio`, or **High-fidelity Clone** to additionally send `prompt_audio` and `prompt_text`. Clone modes let you upload one reference clip in the sidebar and use it for the whole video; High-fidelity Clone also reveals a field for the exact transcript of that clip. Without an upload, VideoLingo prefers the current clean clip. If it is unavailable, only a clean clip labelled with the same speaker can replace it. High-fidelity mode uses the chosen clip's own transcript. With no suitable reference, only that line uses the default voice.
 > For a custom TTS adapter, edit `core/tts_backend/custom_tts.py`.
 
@@ -53,7 +59,7 @@ Currently supports 3 modes:
 <details>
 <summary>How to choose OpenAI voices?</summary>
 
-Voice list can be found on the [official website](https://platform.openai.com/docs/guides/text-to-speech/voice-options), such as `alloy`, `echo`, `nova`, etc. Modify `openai_tts.voice` in `config.yaml`. The default model is `gpt-4o-mini-tts`.
+See the [OpenAI speech guide](https://developers.openai.com/api/docs/guides/text-to-speech#voice-options) for voices such as `alloy`, `echo` and `nova`. Modify `openai_tts.voice` in `config.yaml`. The current OpenLux/custom endpoint defaults to `gpt-4o-mini-tts`. OpenAI has scheduled this and its other legacy Speech API models for shutdown on **January 6, 2027** (see the [deprecation schedule](https://developers.openai.com/api/docs/deprecations)). Its replacement uses Realtime and cannot be passed directly to the current Speech API adapter. Confirm continued support with your relay or select another TTS provider, such as Fish Audio, Edge TTS or OpenRouter TTS.
 
 </details>
 <details>
@@ -61,10 +67,10 @@ Voice list can be found on the [official website](https://platform.openai.com/do
 
 Select the provider `Fish Audio` in the page. There are two modes:
 
-- **Voice of the video (cloned)**: the default. The first 15-30 seconds of speech of the video are the reference of all lines. Nothing is stored in your Fish Audio account. Clone only voices that you are allowed to use.
-- **Fixed voice**: the list has two voices, `语彤 Yutong` and `浩然 Haoran`. For any other voice, select `Another voice of fish.audio`, find a voice that you like on [fish.audio](https://fish.audio), open it and paste the address of its page or its ID.
+- **Voice of the video (cloned)**: the default. VideoLingo selects about 15–30 seconds of suitable clean speech and, when speaker labels exist, uses clips of the same speaker. It falls back to the preset or default voice if no suitable reference is found. Reference audio and text are sent to Fish Audio. Clone only voices you are allowed to use.
+- **Fixed voice**: the configuration includes [语彤 Yutong](https://fish.audio/m/74c6aba5cbf94a15bbdc547ffce5cb38/) and [浩然 Haoran](https://fish.audio/m/d675c275d1d44e57b4ef3840c5a23209/). Access depends on Fish Audio. For any other voice, select `Another voice of fish.audio`, find a voice that you like on [fish.audio](https://fish.audio), open it and paste the address of its page or its ID.
 
-To have your favourite voices in the list, add them with a name and their ID to `fish_audio.voices` in `config.yaml`. The model is `fish_audio.model`, by default `s2.1-pro`.
+To have your favourite voices in the list, add them with a name and their ID to `fish_audio.voices` in `config.yaml`. The current default is `fish_audio.model: s2.1-pro`. See [Fish Audio’s synthesis documentation](https://docs.fish.audio/features/text-to-speech) for available models such as the newer `s3-pro`. The legacy `s1` is scheduled for retirement on December 31, 2026.
 
 </details>
 
@@ -79,7 +85,7 @@ Edge TTS is the default and needs no API key. Run `edge-tts --list-voices` to li
 <details>
 <summary>GPT-SoVITS-v2 Tutorial</summary>
 
-1. Check requirements and download the package from [official Yuque docs](https://www.yuque.com/baicaigongchang1145haoyuangong/ib3g1e/dkxgpiy9zb96hob4#KTvnO).
+1. See the [official GPT-SoVITS repository](https://github.com/RVC-Boss/GPT-SoVITS) and [Yuque v2 guide](https://www.yuque.com/baicaigongchang1145haoyuangong/ib3g1e/dkxgpiy9zb96hob4#KTvnO).
 
 2. Place `GPT-SoVITS-v2-xxx` and `VideoLingo` in the same directory. **Note they should be parallel folders.**
 
@@ -91,7 +97,7 @@ Edge TTS is the default and needs no API key. Run `edge-tts --list-voices` to li
    - In VideoLingo's sidebar, set `GPT-SoVITS Character` to `your_preferred_english_character_name`.
 
    b. Use pre-trained model:
-   - Download my model from [here](https://vip.123pan.cn/1817874751/8137723), extract and overwrite to `GPT-SoVITS-v2-xxx`.
+   - The historical example model is available at the [original download link](https://vip.123pan.cn/1817874751/8137723). Use only models you have permission to use, extract it and copy it into `GPT-SoVITS-v2-xxx`.
    - Set `GPT-SoVITS Character` to `Huanyuv2`.
 
    c. Use other trained models:
@@ -156,7 +162,7 @@ To start it later, run `uv run start.py` again from the VideoLingo folder. Apple
 
 Before installing, it tests the latency and download speed of the official sources and of mirrors in mainland China (eight PyPI mirrors and two PyTorch mirrors) and recommends one; press Enter to accept. The choice is remembered in VideoLingo's cache for 90 days while that source answers, and does not change your pip configuration. If you have already configured an index for pip, it is kept. `setup_env.py` and `installer.py` use the official sources by default when run directly; choose with `--network auto` (take the faster ones), `ask`, `mirror` or `direct`. Setup messages follow the language of your system.
 
-![tutorial](./en_page.png)
+After startup, use the sidebar to select the display language, set the LLM endpoint, key and model, then choose recognition and target languages and optional TTS. Download or upload a video in the main interface, generate subtitles, then generate dubbing if needed.
 
 <a id="asr-runtime"></a>
 ### Speech recognition (Qwen3-ASR + ForcedAligner)
@@ -204,6 +210,10 @@ Local recognition transcribes with **Qwen3-ASR** and then produces word timestam
 
 Windows are at most 90 s with this engine, because the audio.cpp forced aligner rejects clips of about 115 s or more. Audio is sent to the server as 16 kHz WAV over HTTP. The transcription cache keeps audio.cpp results apart from the other engines, but does not track which GGUF files or audio.cpp version the server uses: after changing them, delete `.cache/asr` to transcribe again.
 
+#### Optional ElevenLabs Scribe v3
+
+Choose **ASR Runtime → ElevenLabs** and enter an ElevenLabs API key. The current adapter uses `scribe_v3` to request word timestamps and speaker labels from the [Speech to Text API](https://elevenlabs.io/docs/api-reference/speech-to-text/convert). Audio is sent to ElevenLabs and may incur charges. [Scribe v1 has been retired](https://elevenlabs.io/docs/changelog/2026/6/8); upgrade older versions of VideoLingo before selecting this provider. If the latest release does not yet include the fix, install the source from the main branch.
+
 #### Optional AssemblyAI (OpenRouter)
 
 Choose **ASR Runtime → AssemblyAI (OpenRouter)** in the sidebar and enter an OpenRouter key (`whisper.openrouter_api_key`). It is separate from the LLM key, which is never sent to OpenRouter for recognition. The model is `assemblyai/universal-3-5-pro`; change `whisper.assemblyai_model` in `config.yaml` to use another AssemblyAI model of OpenRouter. Select the recognition language yourself: `auto` is not supported, and neither are Chinese, Japanese and other languages written without spaces, because the service returns no word timestamps for them. Longer audio is cut at pauses into parts of about two minutes. Audio is sent to the cloud and may incur charges.
@@ -212,7 +222,7 @@ Choose **ASR Runtime → AssemblyAI (OpenRouter)** in the sidebar and enter an O
 
 Choose **ASR Runtime → MAI-Transcribe-2** in the sidebar, then select **Azure Speech** or **OpenRouter** as the MAI provider. Azure uses `whisper.mai_api_key` and `whisper.mai_region` (a region such as `eastus`, a resource endpoint, or blank for detection). OpenRouter uses its own key field, `whisper.mai_openrouter_api_key`; no Azure region is needed. Existing configurations without `whisper.mai_provider` continue to use Azure. The default ASR runtime remains local Qwen3-ASR.
 
-Azure MAI uses the fast transcription API; OpenRouter uses its [dedicated audio transcription API](https://openrouter.ai/docs/guides/overview/multimodal/stt) with model `microsoft/mai-transcribe-2`. Both request clean text and word timestamps. OpenRouter uploads are split into roughly two-minute clips to fit its processing timeout. Audio is sent to the selected cloud provider and may incur charges. Azure MAI-Transcribe-2 is in public preview without an SLA; check that your resource region supports it. Provider and API version distinguish cached transcripts; credentials and resource region are excluded from cache identity. The [contributor's evaluation in #618](https://github.com/Huanshere/VideoLingo/pull/618) compared MAI with WhisperX, not the current Qwen3-ASR default.
+Azure MAI uses the fast transcription API; OpenRouter uses its [dedicated audio transcription API](https://openrouter.ai/docs/guides/overview/multimodal/stt) with model `microsoft/mai-transcribe-2`. Both request clean text and word timestamps. OpenRouter uploads are split into roughly two-minute clips to fit its processing timeout. Audio is sent to the selected cloud provider and may incur charges. Check [Microsoft’s MAI-Transcribe documentation](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe) for the current Azure availability and supported regions. See [OpenRouter’s model page](https://openrouter.ai/microsoft/mai-transcribe-2) for provider pricing and availability. Provider and API version distinguish cached transcripts; credentials and resource region are excluded from cache identity. The [contributor's evaluation in #618](https://github.com/Huanshere/VideoLingo/pull/618) compared MAI with WhisperX, not the current Qwen3-ASR default.
 
 ### LLM usage limits
 
@@ -279,6 +289,6 @@ The local HTTP API replaces Excel batch mode and shares the Streamlit pipeline. 
 
 ### OpenRouter speech preset
 
-For optional OpenRouter TTS, choose **OpenRouter** in the TTS settings and enter an OpenRouter API key. This sends the text to OpenRouter and may incur charges. According to the [OpenRouter TTS documentation](https://openrouter.ai/docs/guides/overview/multimodal/tts), WAV is supported for Gemini TTS. The preset uses `google/gemini-2.5-flash-tts`, the `Kore` voice and WAV output at `https://openrouter.ai/api/v1/audio/speech`. Availability and pricing depend on OpenRouter; this integration has not been live-verified here.
+For optional OpenRouter TTS, choose **OpenRouter** in the TTS settings and enter an OpenRouter API key. This sends the text to OpenRouter and may incur charges. According to the [OpenRouter TTS documentation](https://openrouter.ai/docs/guides/overview/multimodal/tts), WAV is supported for Gemini TTS. The preset uses `google/gemini-2.5-flash-tts`, the `Kore` voice and WAV output at `https://openrouter.ai/api/v1/audio/speech`. The model is listed on [OpenRouter’s model page](https://openrouter.ai/google/gemini-2.5-flash-tts). Availability and pricing depend on OpenRouter and account access; this integration has not been verified with a live synthesis request.
 
 For manual configuration, set `tts_method: openai_tts`, `openai_tts.provider: openrouter`, and `openai_tts.openrouter_api_key`. The OpenRouter key is separate from `openai_tts.api_key`; `base_url`, `model`, and `voice` are legacy OpenLux/custom settings and do not override this preset. Only Kore is supported. To return to OpenLux, select it in the UI or set `provider: openlux`. An OpenRouter URL in the legacy `base_url` is rejected to prevent sending the legacy key to OpenRouter.

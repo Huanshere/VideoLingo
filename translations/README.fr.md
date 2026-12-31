@@ -114,7 +114,7 @@ docker run -d -p 8501:8501 --gpus all videolingo
 ## APIs
 VideoLingo prend en charge le format d'API OpenAI et diverses interfaces TTS :
 - LLM : choisissez un fournisseur compatible avec OpenAI Chat Completions et un modèle capable de produire le JSON structuré requis. Configurez l'URL API, la clé et le modèle dans la barre latérale.
-- Reconnaissance vocale : Qwen3-ASR + ForcedAligner en local (par défaut), ElevenLabs ou MAI-Transcribe-2. MAI accepte une clé Azure Speech ou OpenRouter (saisie dans la barre latérale) ; l'audio est envoyé au fournisseur choisi et peut entraîner des frais. WhisperX est un backend facultatif que l'installateur peut ajouter ; voir [WhisperX (facultatif)](../docs/pages/docs/whisperx-manual.en-US.md).
+- Reconnaissance vocale : Qwen3-ASR + ForcedAligner en local (par défaut), ElevenLabs Scribe v3 ou MAI-Transcribe-2. MAI accepte une clé Azure Speech ou OpenRouter (saisie dans la barre latérale) ; l'audio est envoyé au fournisseur choisi et peut entraîner des frais. WhisperX est un backend facultatif que l'installateur peut ajouter ; voir [WhisperX (facultatif)](../docs/pages/docs/whisperx-manual.en-US.md).
 - TTS : OpenAI, Fish Audio, SiliconFlow Fish/CosyVoice2, GPT-SoVITS, Edge TTS, F5-TTS, ModelBest VoxCPM et adaptateur personnalisé dans `core/tts_backend/custom_tts.py`.
 
 Pour des instructions détaillées sur l'installation, la configuration de l'API et le mode batch, veuillez consulter la documentation : [English](/docs/pages/docs/start.en-US.md) | [中文](/docs/pages/docs/start.zh-CN.md)
@@ -135,7 +135,7 @@ Pour des instructions détaillées sur l'installation, la configuration de l'API
 
 Ce projet est sous licence Apache 2.0. Remerciements spéciaux aux projets open source suivants pour leurs contributions :
 
-[Qwen3-ASR](https://github.com/Qwen/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
+[Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR), [MLX Audio](https://github.com/Blaizzy/mlx-audio), [whisperX](https://github.com/m-bain/whisperX), [yt-dlp](https://github.com/yt-dlp/yt-dlp), [json_repair](https://github.com/mangiucugna/json_repair), [BELLE](https://github.com/LianjiaTech/BELLE)
 
 ## 📬 Contactez-moi
 
@@ -145,7 +145,7 @@ Ce projet est sous licence Apache 2.0. Remerciements spéciaux aux projets open 
 
 ## ⭐ Historique des étoiles
 
-[![Star History Chart](https://api.star-history.com/svg?repos=Huanshere/VideoLingo&type=Timeline)](https://star-history.com/#Huanshere/VideoLingo&Timeline)
+[![Star History Chart](https://api.star-history.com/svg?repos=Huanshere/VideoLingo&type=Date)](https://www.star-history.com/#Huanshere/VideoLingo&Date)
 
 ---
 
