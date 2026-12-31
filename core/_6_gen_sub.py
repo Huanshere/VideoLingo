@@ -5,6 +5,7 @@ from rich.panel import Panel
 from rich.console import Console
 import autocorrect_py as autocorrect
 from core.utils import *
+from core.utils.config_utils import get_text_joiner, join_words
 from core.utils.models import *
 from core.utils.srt import format_srt_time
 console = Console()
@@ -104,6 +105,46 @@ def get_sentence_timestamps(df_words, df_sentences):
 
     return time_stamp_list
 
+def merge_shared_spans(df, df_words):
+    """Assign a shared utterance to one cue. Keep both lines when a measured
+    boundary separates them, and merge only lines confined to the same span.
+    """
+    sizes = df_words.groupby(["start", "end"]).size()
+    shared = {(start, end) for start, end in sizes[sizes > 1].index if end > start}
+    if not shared:
+        return df
+    spans = list(sizes.index)
+    next_start = {a: b[0] for a, b in zip(spans, spans[1:])}
+    previous_end = {b: a[1] for a, b in zip(spans, spans[1:])}
+    text_columns = [c for c in ("Source", "Translation") if c in df.columns]
+
+    def append_text(last, row):
+        for column in text_columns:
+            parts = [p for p in (str(last[column]).strip(), str(row[column]).strip()) if p]
+            last[column] = join_words(parts, get_text_joiner("".join(parts)))
+
+    rows = []
+    for row in df.to_dict("records"):
+        start, end = row['timestamp']
+        if rows and start == end and not remove_punctuation(str(row['Source'])):
+            # Punctuation inside a phrase has no time of its own: the next line would inherit its empty cue
+            append_text(rows[-1], row)
+            continue
+        overlap = (start, rows[-1]['timestamp'][1]) if rows else None
+        if overlap in shared:
+            last = rows[-1]
+            before, boundary = last['timestamp']
+            if end > boundary and boundary <= next_start.get(overlap, end) < end:
+                row['timestamp'] = (next_start[overlap], end)
+            elif before < previous_end.get(overlap, before) <= start:
+                last['timestamp'] = (before, previous_end[overlap])
+            else:
+                append_text(last, row)
+                last['timestamp'] = (before, max(boundary, end))
+                continue
+        rows.append(row)
+    return pd.DataFrame(rows, columns=df.columns).reset_index(drop=True)
+
 def align_timestamp(df_text, df_translate, subtitle_output_configs: list, output_dir: str, for_display: bool = True):
     """Align timestamps and add a new timestamp column to df_translate"""
     df_trans_time = df_translate.copy()
@@ -116,6 +157,7 @@ def align_timestamp(df_text, df_translate, subtitle_output_configs: list, output
     # Process timestamps ⏰
     time_stamp_list = get_sentence_timestamps(df_text, df_translate)
     df_trans_time['timestamp'] = time_stamp_list
+    df_trans_time = merge_shared_spans(df_trans_time, df_text)
     df_trans_time['duration'] = df_trans_time['timestamp'].apply(lambda x: x[1] - x[0])
 
     # Remove gaps 🕳️

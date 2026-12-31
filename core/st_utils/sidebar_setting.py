@@ -59,10 +59,17 @@ LANGUAGE_LABELS = {
 }
 
 
-def recognition_languages(configured=None):
-    """Label -> code for the recognition language dropdown: every Qwen3-ASR language."""
+def recognition_languages(configured=None, runtime=None):
+    """Label -> code for the recognition language dropdown: every Qwen3-ASR language,
+    or the FonadaLabs languages (no auto detection) for that runtime."""
     from core.asr_backend.qwen_asr_local import ISO_TO_QWEN
 
+    if runtime == "fonada":
+        from core.asr_backend.fonada_asr import LANGUAGES
+        langs = {LANGUAGE_LABELS.get(code, name): code for code, name in LANGUAGES.items()}
+        if configured not in langs.values():
+            langs[str(configured)] = configured
+        return langs
     langs = {"Auto": "auto"}
     for code in [*LANGUAGE_LABELS, *ISO_TO_QWEN]:
         if code in ISO_TO_QWEN and code not in langs.values():
@@ -171,7 +178,8 @@ def whisperx_model_settings():
 
 
 def recognition_settings():
-    runtimes = {"local": t("Local"), "elevenlabs": t("ElevenLabs"), "mai": t("MAI-Transcribe-2")}
+    runtimes = {"local": t("Local"), "elevenlabs": t("ElevenLabs"), "mai": t("MAI-Transcribe-2"),
+                "fonada": "FonadaLabs Kapture 3.1"}
     if load_key("whisper.runtime") not in runtimes:
         st.warning(t("The 302.ai WhisperX cloud service has been retired. Select Local or ElevenLabs to continue."))
     runtime = config_select(
@@ -190,6 +198,11 @@ def recognition_settings():
             whisperx_model_settings()
     elif runtime == "elevenlabs":
         config_input(t("ElevenLabs API"), "whisper.elevenlabs_api_key")
+    elif runtime == "fonada":
+        config_input(t("FonadaLabs API key"), "whisper.fonada_api_key", type="password")
+        if load_key("whisper.language") == "auto":
+            st.warning(t("FonadaLabs needs an explicit recognition language. Choose one above."))
+        st.caption(t("Audio is sent to FonadaLabs and may incur charges. Subtitles are timed per spoken phrase, not per word."))
     elif runtime == "mai":
         mai_settings()
 
@@ -197,7 +210,7 @@ def recognition_settings():
 def subtitle_settings():
     source_column, target_column = st.columns(2)
     with source_column:
-        languages = recognition_languages(load_key("whisper.language"))
+        languages = recognition_languages(load_key("whisper.language"), load_key("whisper.runtime"))
         config_select(t("Recog Lang"), "whisper.language", {code: label for label, code in languages.items()})
     with target_column:
         config_input(t("Target Lang"), "target_language", rerun=True,

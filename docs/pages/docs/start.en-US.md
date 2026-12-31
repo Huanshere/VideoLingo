@@ -220,6 +220,14 @@ Choose **ASR Runtime → MAI-Transcribe-2** in the sidebar, then select **Azure 
 
 Azure MAI uses the fast transcription API; OpenRouter uses its [dedicated audio transcription API](https://openrouter.ai/docs/guides/overview/multimodal/stt) with model `microsoft/mai-transcribe-2`. Both request clean text and word timestamps. OpenRouter uploads are split into roughly two-minute clips to fit its processing timeout. Audio is sent to the selected cloud provider and may incur charges. Check [Microsoft’s MAI-Transcribe documentation](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/mai-transcribe) for the current Azure availability and supported regions. See [OpenRouter’s model page](https://openrouter.ai/microsoft/mai-transcribe-2) for provider pricing and availability. Provider and API version distinguish cached transcripts; credentials and resource region are excluded from cache identity. The [contributor's evaluation in #618](https://github.com/Huanshere/VideoLingo/pull/618) compared MAI with WhisperX, not the current Qwen3-ASR default.
 
+#### Optional FonadaLabs Kapture 3.1 (Indian languages)
+
+Choose **ASR Runtime → FonadaLabs Kapture 3.1**, enter your FonadaLabs API key (`whisper.fonada_api_key`) and pick the recognition language: `en`, `hi` (also for Hinglish), `bn`, `gu`, `kn`, `ml`, `mr`, `or`, `pa`, `ta` or `te`. VideoLingo does not use Kapture's automatic language detection.
+
+Kapture 3.1 returns text without word timestamps. VideoLingo cuts the audio at pauses into phrases (Silero VAD, usually 2.5–14 s) and uses the measured edges of each phrase as subtitle times. Nothing is interpolated inside a phrase, so subtitle lines that fall inside one phrase are shown together as one cue.
+
+Up to 100 phrases go into one request, each in its own 24 s slot padded with silence. **FonadaLabs bills the padded audio, which is several times longer than the speech itself.** Finished phrases are kept in `.cache/asr/fonada`, so a run that stops (for example when credits run out) resumes without sending them again.
+
 ### LLM usage limits
 
 These settings are only in `config.yaml`:
