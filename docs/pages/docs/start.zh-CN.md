@@ -17,7 +17,7 @@ VideoLingo 使用大模型进行翻译，TTS 仅在配音时需要。服务商�
 | 可选的更高规格模型 | [`gpt-6-sol`](https://www.openlux.ai/pricing/model/gpt-6-sol) | Codex-Gpt-1 | $0.0735 | $0.3677 |
 | 可选的 Claude 模型 | [`claude-opus-5-5`](https://www.openlux.ai/pricing/model/claude-opus-5-5) | Claude-Code-1 | $0.7059 | $3.529 |
 
-也可以使用其他兼容服务，例如 OpenRouter，地址填 `https://openrouter.ai/api/v1`，或使用本地兼容服务。即使服务不验证凭据，应用仍要求密钥字段非空，只有在服务明确忽略密钥时才使用占位值。Edge TTS 需要联网，不是离线语音合成。
+也可以使用其他兼容服务，例如 [OpenDesign Go](https://go.open-design.ai/)（地址填 `https://amr-link.open-design.ai/v1`，推荐模型 `deepseek-v4.1-flash`，可在 [OpenDesign 控制台](https://open-design.ai/cloud/dashboard) 获取 API Key，接入说明见 [Cloud API 文档](https://open-design.ai/help/cloud-api/)）、OpenRouter（地址填 `https://openrouter.ai/api/v1`），或使用本地兼容服务。在侧栏的 **LLM 服务商** 中切换到另一家预设服务时，会清空原来的 API Key，请填入新服务的密钥后再检查连接。选**自定义**可手动填写。Edge TTS 需要联网。
 
 ### 2. **TTS 的 API**
 VideoLingo提供了多种 tts 接入方式，以下是对比（如不使用配音可跳过）

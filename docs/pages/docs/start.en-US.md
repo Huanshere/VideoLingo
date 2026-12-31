@@ -18,7 +18,7 @@ translation quality or JSON reliability. Enable JSON mode only if supported.
 | Optional higher-tier model | [`gpt-6-sol`](https://www.openlux.ai/pricing/model/gpt-6-sol) | Codex-Gpt-1 | $0.0735 | $0.3677 |
 | Optional Claude model | [`claude-opus-5-5`](https://www.openlux.ai/pricing/model/claude-opus-5-5) | Claude-Code-1 | $0.7059 | $3.529 |
 
-Other OpenAI-compatible providers also work, for example OpenRouter at `https://openrouter.ai/api/v1`, or a local compatible server. The application requires a non-empty key field even when that server does not authenticate requests; use a placeholder only for a server that explicitly ignores the key. Edge TTS requires network access and is not an offline synthesizer.
+Other OpenAI-compatible providers also work, for example [OpenDesign Go](https://go.open-design.ai/) at `https://amr-link.open-design.ai/v1` (recommended model `deepseek-v4.1-flash`; create an API key in the [OpenDesign Cloud Dashboard](https://open-design.ai/cloud/dashboard) and see the [Cloud API docs](https://open-design.ai/help/cloud-api/)), OpenRouter at `https://openrouter.ai/api/v1`, or a local compatible server. Choosing a different provider preset clears the previous API key. Enter the new provider's key before checking the connection. **Custom** leaves the fields available for manual editing. Edge TTS requires network access.
 
 ### 2. **TTS API**
 VideoLingo provides multiple TTS integration methods. Here's a comparison (skip if only using translation without dubbing)
