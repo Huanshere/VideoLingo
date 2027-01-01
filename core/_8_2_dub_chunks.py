@@ -15,8 +15,8 @@ ESTIMATOR = None
 def clean_line(text):
     """A line of the subtitles without the remarks in brackets and without the dashes of a dialogue."""
     text = re.sub(r'\([^)]*\)|（[^）]*）', '', text)
-    # A hyphen inside a word is a part of the word: "hands-on"
-    return re.sub(r'(?<!\w)-|-(?!\w)', '', text).strip()
+    # A hyphen inside a word is a part of the word: "hands-on", and so is the minus of a number: "-5"
+    return re.sub(r'(?<!\w)-(?!\d)|(?<=-)-|-(?!\w)', '', text).strip()
 
 def calc_if_too_fast(est_dur, tol_dur, duration, tolerance):
     accept = load_key("speed_factor.accept") # Maximum acceptable speed factor
