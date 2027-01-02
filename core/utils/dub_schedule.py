@@ -11,10 +11,23 @@ def frames(seconds):
 
 
 def schedule(starts, deadlines, sizes, horizon, minimum, preferred, maximum):
-    if not (len(starts) == len(deadlines) == len(sizes) and sizes and horizon > 0):
+    starts, deadlines, sizes = list(starts), list(deadlines), list(sizes)
+    if not (
+        len(starts) == len(deadlines) == len(sizes)
+        and sizes
+        and math.isfinite(horizon)
+        and horizon > 0
+    ):
         raise ValueError("Invalid dubbing timeline")
-    if any(n <= 0 for n in sizes) or starts[0] < 0 or starts != sorted(starts):
+    if (
+        any(not math.isfinite(n) or n <= 0 for n in sizes)
+        or any(not math.isfinite(t) for t in starts)
+        or starts[0] < 0
+        or starts != sorted(starts)
+    ):
         raise ValueError("Check subtitle order and empty speech segments")
+    if any(not math.isfinite(d) for d in deadlines):
+        raise ValueError("Invalid subtitle deadlines")
     if not (0 < minimum <= maximum < math.inf and math.isfinite(preferred)):
         raise ValueError("Invalid speed limits")
     preferred = min(maximum, max(minimum, preferred))
