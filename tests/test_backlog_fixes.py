@@ -1921,3 +1921,16 @@ def test_hyphen_of_a_word_is_kept_in_the_dubbing_lines(line, expected):
     from core._8_2_dub_chunks import clean_line
 
     assert clean_line(line) == expected
+
+
+@pytest.mark.parametrize("line,expected", [
+    ("It was -5 degrees outside", "It was -5 degrees outside"),
+    ("-3.5% this year", "-3.5% this year"),
+    ("昨晚，-10度", "昨晚，-10度"),
+    ("- 5 people. - Only 3?", "5 people.  Only 3?"),
+    ("Wait --5 minutes", "Wait 5 minutes"),
+])
+def test_minus_of_a_number_is_kept_in_the_dubbing_lines(line, expected):
+    from core._8_2_dub_chunks import clean_line
+
+    assert clean_line(line) == expected
